@@ -41,3 +41,16 @@ __screenshots__/
 # System files
 .DS_Store
 Thumbs.db
+
+# Local tooling output (may contain credentials)
+/testsprite_tests/tmp/
+/.atl/
+/.playwright-mcp/*.log
+/.playwright-mcp/*.yml
+
+# Device captures and UI dumps
+/device-*.png
+/history-mobile-view.png
+/history-entry-snapshot.md
+/history-page-snapshot*.md
+/uidump.xml
