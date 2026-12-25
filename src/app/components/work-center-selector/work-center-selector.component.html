@@ -1,0 +1,64 @@
+<button
+  type="button"
+  class="selector-trigger"
+  [class.selector-trigger-open]="isOpen()"
+  [class.selector-trigger-missing]="missing()"
+  [disabled]="disabled()"
+  [attr.aria-controls]="dialogId"
+  [attr.aria-expanded]="isOpen()"
+  aria-haspopup="dialog"
+  (click)="toggle()"
+>
+  <span class="selector-copy">
+    <span class="selector-label">{{ label() }}</span>
+    <strong>{{ selectedSummary() }}</strong>
+  </span>
+  <span class="selector-chevron" aria-hidden="true"></span>
+</button>
+
+@if (isOpen()) {
+  <div class="selector-overlay" role="presentation" (click)="close()" (keydown)="onOverlayKeydown($event)">
+    <section
+      [id]="dialogId"
+      class="selector-sheet"
+      aria-modal="true"
+      [attr.aria-labelledby]="titleId"
+      role="dialog"
+      tabindex="-1"
+      (click)="$event.stopPropagation()"
+    >
+      <header class="selector-sheet-header">
+        <p>{{ label() }}</p>
+        <h3 [id]="titleId">Seleccionar centro</h3>
+        <span>Elige el centro de trabajo activo para esta vista.</span>
+      </header>
+
+      <div class="selector-options" role="listbox" [attr.aria-label]="label()">
+        @for (center of workCenters(); track center.id) {
+          <button
+            type="button"
+            class="selector-option"
+            [class.selector-option-active]="isSelected(center.id)"
+            [attr.aria-selected]="isSelected(center.id)"
+            role="option"
+            (click)="selectCenter(center.id)"
+          >
+            <span class="selector-option-copy">
+              <strong>{{ center.name }}</strong>
+              <span>{{ isSelected(center.id) ? 'Centro actual' : 'Activar centro' }}</span>
+            </span>
+            <span
+              class="selector-option-icon"
+              [class.selector-option-icon-visible]="isSelected(center.id)"
+              aria-hidden="true"
+            >
+              ✓
+            </span>
+          </button>
+        }
+      </div>
+
+      <button type="button" class="selector-close" (click)="close()">Cerrar</button>
+    </section>
+  </div>
+}

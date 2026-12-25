@@ -22,6 +22,7 @@ import {
 } from '@ionic/angular/standalone';
 import { addIcons } from 'ionicons';
 import {
+  businessOutline,
   calendarOutline,
   cashOutline,
   createOutline,
@@ -34,10 +35,28 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 
+import { WorkCenterSelectorComponent } from '../../components/work-center-selector/work-center-selector.component';
 import { normalizeFilterDateTimeValue, parseFilterDateTime } from './history-filter-datetime.util';
+import { filterSessionsByStartDateRange } from './history-range-filter.util';
+import {
+  extractLocalDateKey,
+  filterSessionsBySpecificDates,
+  formatSelectedSpecificDates,
+  formatSpecificDateShort
+} from './history-specific-date-filter.util';
+import { HistorySortDirection, sortSessionsByStartDate } from './history-session-sort.util';
 import { WorkSession } from '../../models/work-session';
 import { PreferencesService } from '../../services/preferences.service';
 import { SessionsStoreService } from '../../services/sessions-store.service';
+import { localDateTimeToIso, toLocalDateTimeString } from '../../utils/local-datetime.util';
+
+type HistoryFilterMode = 'range' | 'specific-dates';
+type WorkSessionDateHighlight = {
+  date: string;
+  textColor: string;
+  backgroundColor: string;
+  border: string;
+};
 
 type EditFormGroup = FormGroup<{
   start: FormControl<string>;
@@ -50,6 +69,7 @@ type EditFormGroup = FormGroup<{
   imports: [
     CommonModule,
     ReactiveFormsModule,
+    WorkCenterSelectorComponent,
     IonContent,
     IonDatetime,
     IonHeader,
@@ -71,6 +91,11 @@ export class HistoryPage {
 
   protected readonly filterFrom = signal('');
   protected readonly filterTo = signal('');
+  protected readonly filterMode = signal<HistoryFilterMode>('range');
+  protected readonly sortDirection = signal<HistorySortDirection>('desc');
+  protected readonly selectedSpecificDates = signal<string[]>([]);
+  protected readonly specificDateModalOpen = signal(false);
+  protected readonly specificDateDraft = signal<string[]>([]);
   protected readonly filterFromModalOpen = signal(false);
   protected readonly filterToModalOpen = signal(false);
   protected readonly filterFromDraft = signal<string | null>(null);
@@ -84,7 +109,12 @@ export class HistoryPage {
   protected readonly deleteAcknowledged = signal(false);
   protected readonly editModalOpen = signal(false);
   protected readonly editingSessionId = signal<string | null>(null);
+  protected readonly editStartModalOpen = signal(false);
+  protected readonly editEndModalOpen = signal(false);
+  protected readonly editStartDraft = signal<string | null>(null);
+  protected readonly editEndDraft = signal<string | null>(null);
   protected readonly savingEdit = signal(false);
+  protected readonly editModalError = signal<string | null>(null);
 
   protected readonly editForm: EditFormGroup = this.fb.group({
     start: this.fb.control('', Validators.required),
@@ -95,6 +125,8 @@ export class HistoryPage {
   });
 
   protected readonly sessions = computed(() => this.sessionsStore.sessions());
+  protected readonly workCenters = computed(() => this.preferences.workCenters());
+  protected readonly hasMultipleWorkCenters = computed(() => this.workCenters().length > 1);
   protected readonly activeWorkCenterId = computed(() => this.preferences.activeWorkCenterId());
   protected readonly activeWorkCenterName = computed(
     () => this.preferences.activeWorkCenter()?.name ?? 'Sin centro activo'
@@ -102,9 +134,36 @@ export class HistoryPage {
   protected readonly sessionsByActiveCenter = computed(() =>
     this.sessions().filter((session) => session.workCenterId === this.activeWorkCenterId())
   );
-  protected readonly filteredSessions = computed(() =>
-    this.filterSessionsByRange(this.sessionsByActiveCenter(), this.filterFrom(), this.filterTo())
-  );
+  protected readonly hasSelectedSpecificDates = computed(() => this.selectedSpecificDates().length > 0);
+  protected readonly selectedSpecificDatesSummary = computed(() => formatSelectedSpecificDates(this.selectedSpecificDates()));
+  protected readonly workSessionDateHighlights = computed<WorkSessionDateHighlight[]>(() => {
+    const workedDateKeys = new Set<string>();
+
+    this.sessionsByActiveCenter().forEach((session) => {
+      const dateKey = extractLocalDateKey(session.startIso);
+      if (dateKey !== null) {
+        workedDateKeys.add(dateKey);
+      }
+    });
+
+    return Array.from(workedDateKeys)
+      .sort()
+      .map((date) => ({
+        date,
+        textColor: '#4c1d95',
+        backgroundColor: '#ddd6fe',
+        border: '1px solid #a78bfa'
+      }));
+  });
+  protected readonly filteredSessions = computed(() => {
+    const sessions = this.sessionsByActiveCenter();
+    const filteredSessions =
+      this.filterMode() === 'specific-dates'
+        ? filterSessionsBySpecificDates(sessions, this.selectedSpecificDates())
+        : filterSessionsByStartDateRange(sessions, this.filterFrom(), this.filterTo());
+
+    return sortSessionsByStartDate(filteredSessions, this.sortDirection());
+  });
   protected readonly hasSessions = computed(() => this.filteredSessions().length > 0);
   protected readonly totalHours = computed(() =>
     this.round2(this.filteredSessions().reduce((sum, session) => sum + session.durationHours, 0))
@@ -128,21 +187,23 @@ export class HistoryPage {
   private readonly weekdayFormatter = new Intl.DateTimeFormat('es', { weekday: 'short' });
   private readonly timeFormatter = new Intl.DateTimeFormat('es', {
     hour: '2-digit',
-    minute: '2-digit'
+    minute: '2-digit',
+    hourCycle: 'h23'
   });
 
   constructor() {
     addIcons({
-      'calendar-outline': calendarOutline,
-      'time-outline': timeOutline,
-      'cash-outline': cashOutline,
-      'document-text-outline': documentTextOutline,
+        'business-outline': businessOutline,
+        'calendar-outline': calendarOutline,
+        'time-outline': timeOutline,
+        'cash-outline': cashOutline,
+        'document-text-outline': documentTextOutline,
       'list-outline': listOutline,
       'create-outline': createOutline,
       'trash-outline': trashOutline
     });
 
-    void Promise.all([this.sessionsStore.ensureLoaded(), this.preferences.ensureLoaded()]);
+    void this.loadData();
 
     this.destroyRef.onDestroy(() => {
       this.clearActionMessageTimer();
@@ -150,6 +211,10 @@ export class HistoryPage {
   }
 
   protected openFilterModal(field: 'from' | 'to'): void {
+    if (this.filterMode() !== 'range') {
+      return;
+    }
+
     const currentValue = normalizeFilterDateTimeValue(field === 'from' ? this.filterFrom() : this.filterTo());
 
     if (field === 'from') {
@@ -209,6 +274,53 @@ export class HistoryPage {
     this.closeFilterModal('to');
   }
 
+  protected setFilterMode(mode: HistoryFilterMode): void {
+    this.filterMode.set(mode);
+  }
+
+  protected isFilterModeSelected(mode: HistoryFilterMode): boolean {
+    return this.filterMode() === mode;
+  }
+
+  protected setSortDirection(direction: HistorySortDirection): void {
+    this.sortDirection.set(direction);
+  }
+
+  protected isSortDirectionSelected(direction: HistorySortDirection): boolean {
+    return this.sortDirection() === direction;
+  }
+
+  protected openSpecificDateModal(): void {
+    this.specificDateDraft.set([...this.selectedSpecificDates()]);
+    this.specificDateModalOpen.set(true);
+  }
+
+  protected closeSpecificDateModal(): void {
+    this.specificDateModalOpen.set(false);
+  }
+
+  protected onSpecificDateSelection(value: string | string[] | null | undefined): void {
+    this.specificDateDraft.set(this.normalizeSpecificDateValues(value));
+  }
+
+  protected applySpecificDates(): void {
+    this.selectedSpecificDates.set([...this.specificDateDraft()].sort());
+    this.closeSpecificDateModal();
+  }
+
+  protected removeSpecificDate(value: string): void {
+    this.selectedSpecificDates.update((currentDates) => currentDates.filter((currentValue) => currentValue !== value));
+  }
+
+  protected formatSpecificDateChip(value: string): string {
+    return formatSpecificDateShort(value);
+  }
+
+  protected clearSpecificDates(): void {
+    this.selectedSpecificDates.set([]);
+    this.specificDateDraft.set([]);
+  }
+
   protected filterButtonLabel(field: 'from' | 'to'): string {
     const value = field === 'from' ? this.filterFrom() : this.filterTo();
     const timestamp = this.parseDateTime(value);
@@ -221,10 +333,7 @@ export class HistoryPage {
     return new Intl.DateTimeFormat('es-ES', {
       day: '2-digit',
       month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h12'
+      year: 'numeric'
     }).format(date);
   }
 
@@ -248,6 +357,41 @@ export class HistoryPage {
 
   protected formatCurrency(value: number): string {
     return `$${value.toFixed(2)}`;
+  }
+
+  protected emptyStateMessage(): string {
+    if (this.filterMode() === 'specific-dates' && !this.hasSelectedSpecificDates()) {
+      return 'Selecciona una o más fechas específicas para ver jornadas.';
+    }
+
+    if (this.filterMode() === 'specific-dates') {
+      return 'No hay registros para las fechas seleccionadas.';
+    }
+
+    return 'No hay registros en el rango seleccionado.';
+  }
+
+  protected currentFilterSummary(): string {
+    if (this.filterMode() === 'specific-dates') {
+      return `Fechas específicas: ${this.selectedSpecificDatesSummary()}`;
+    }
+
+    return `${this.filterButtonLabel('from')} - ${this.filterButtonLabel('to')}`;
+  }
+
+  protected async onWorkCenterSelectionChange(selectedCenterId: string): Promise<void> {
+    const trimmedCenterId = selectedCenterId.trim();
+    if (!trimmedCenterId || trimmedCenterId === this.activeWorkCenterId()) {
+      return;
+    }
+
+    try {
+      await this.preferences.setActiveWorkCenter(trimmedCenterId);
+      this.setActionMessage(null);
+    } catch (error) {
+      const fallback = error instanceof Error ? error.message : 'No se pudo cambiar el centro activo.';
+      this.setActionMessage(fallback);
+    }
   }
 
   protected trackById(_: number, session: WorkSession): string {
@@ -312,10 +456,16 @@ export class HistoryPage {
   }
 
   protected openEditModal(session: WorkSession): void {
+    const start = toLocalDateTimeString(session.startIso) ?? '';
+    const end = toLocalDateTimeString(session.endIso) ?? '';
+
+    this.editModalError.set(null);
     this.editingSessionId.set(session.id);
+    this.editStartDraft.set(start);
+    this.editEndDraft.set(end);
     this.editForm.reset({
-      start: this.toDateTimeLocalInput(session.startIso),
-      end: this.toDateTimeLocalInput(session.endIso),
+      start,
+      end,
       hourlyRate: session.hourlyRate.toFixed(2)
     });
     this.editForm.markAsPristine();
@@ -324,14 +474,96 @@ export class HistoryPage {
   }
 
   protected closeEditModal(): void {
+    this.editModalError.set(null);
     this.editModalOpen.set(false);
     this.editingSessionId.set(null);
+    this.editStartModalOpen.set(false);
+    this.editEndModalOpen.set(false);
+    this.editStartDraft.set(null);
+    this.editEndDraft.set(null);
     this.editForm.reset({ start: '', end: '', hourlyRate: '0.00' });
   }
 
+  protected openEditDateModal(field: 'start' | 'end'): void {
+    if (field === 'start') {
+      this.editStartDraft.set(
+        this.editForm.controls.start.value || toLocalDateTimeString(new Date()) || ''
+      );
+      this.editStartModalOpen.set(true);
+      return;
+    }
+
+    this.editEndDraft.set(
+      this.editForm.controls.end.value ||
+        toLocalDateTimeString(new Date(Date.now() + 2 * 60 * 60 * 1000)) ||
+        ''
+    );
+    this.editEndModalOpen.set(true);
+  }
+
+  protected closeEditDateModal(field: 'start' | 'end'): void {
+    if (field === 'start') {
+      this.editStartModalOpen.set(false);
+      return;
+    }
+
+    this.editEndModalOpen.set(false);
+  }
+
+  protected onEditDateSelection(field: 'start' | 'end', value: string | string[] | null | undefined): void {
+    if (typeof value !== 'string' || !value) {
+      return;
+    }
+
+    if (field === 'start') {
+      this.editStartDraft.set(value);
+      return;
+    }
+
+    this.editEndDraft.set(value);
+  }
+
+  protected applyEditDateSelection(field: 'start' | 'end'): void {
+    const value = toLocalDateTimeString(
+      (field === 'start' ? this.editStartDraft() : this.editEndDraft()) ?? ''
+    );
+    if (!value) {
+      return;
+    }
+
+    this.editForm.controls[field].setValue(value);
+    this.editForm.controls[field].markAsTouched();
+    this.editForm.controls[field].markAsDirty();
+    this.closeEditDateModal(field);
+  }
+
+  protected editDateButtonLabel(field: 'start' | 'end'): string {
+    const value = this.editForm.controls[field].value;
+    if (!value) {
+      return 'Seleccionar fecha y hora';
+    }
+
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) {
+      return 'Seleccionar fecha y hora';
+    }
+
+    return new Intl.DateTimeFormat('es-ES', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23'
+    }).format(date);
+  }
+
   protected async saveEdition(): Promise<void> {
+    this.editModalError.set(null);
+
     if (this.editForm.invalid) {
       this.editForm.markAllAsTouched();
+      this.editModalError.set('Revisa los datos de la sesión: las fechas y una tarifa válida son obligatorias.');
       return;
     }
 
@@ -341,19 +573,19 @@ export class HistoryPage {
     }
 
     const formValue = this.editForm.getRawValue();
-    const startIso = this.dateTimeLocalToIso(formValue.start);
-    const endIso = this.dateTimeLocalToIso(formValue.end);
+    const startIso = localDateTimeToIso(formValue.start);
+    const endIso = localDateTimeToIso(formValue.end);
     const hourlyRate = Number(formValue.hourlyRate);
 
     if (!startIso || !endIso || !Number.isFinite(hourlyRate) || hourlyRate < 0) {
-      this.setActionMessage('No se pudo guardar. Revisa los datos de la sesión.');
+      this.editModalError.set('No se pudo guardar. Revisa los datos de la sesión.');
       return;
     }
 
     const startTime = new Date(startIso).getTime();
     const endTime = new Date(endIso).getTime();
     if (!Number.isFinite(startTime) || !Number.isFinite(endTime) || endTime <= startTime) {
-      this.setActionMessage('La fecha y hora de salida debe ser posterior a la de entrada.');
+      this.editModalError.set('La fecha y hora de salida debe ser posterior a la de entrada.');
       return;
     }
 
@@ -366,7 +598,7 @@ export class HistoryPage {
       this.closeEditModal();
     } catch (error) {
       const fallback = error instanceof Error ? error.message : 'No se pudo actualizar la sesión.';
-      this.setActionMessage(fallback);
+      this.editModalError.set(fallback);
     } finally {
       this.savingEdit.set(false);
     }
@@ -383,8 +615,7 @@ export class HistoryPage {
 
     try {
       const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
-      const fromLabel = this.filterButtonLabel('from');
-      const toLabel = this.filterButtonLabel('to');
+      const filterSummary = this.currentFilterSummary();
 
       doc.setFillColor(20, 96, 125);
       doc.rect(32, 34, 531, 18, 'F');
@@ -396,7 +627,7 @@ export class HistoryPage {
 
       doc.setFontSize(18);
       doc.setFont('helvetica', 'normal');
-      doc.text(`Filtrado: ${fromLabel} - ${toLabel}`, 32, 128);
+      doc.text(`Filtrado: ${filterSummary}`, 32, 128);
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(28);
@@ -457,26 +688,44 @@ export class HistoryPage {
 
     try {
       const workbook = XLSX.utils.book_new();
-      const worksheetRows = rows.map((session) => ({
-        Fecha: this.formatDateForPdf(session.startIso),
-        Inicio: this.formatTimeForPdf(session.startIso),
-        Fin: this.formatTimeForPdf(session.endIso),
-        Tarifa: session.hourlyRate,
-        Horas: session.durationHours,
-        Total: session.totalIncome
-      }));
+      const filterSummary = this.currentFilterSummary();
+      const detailRows = rows.map((session) => [
+        this.formatDateForPdf(session.startIso),
+        this.formatTimeForPdf(session.startIso),
+        this.formatTimeForPdf(session.endIso),
+        `$${session.hourlyRate.toFixed(2)}/hr`,
+        session.durationHours.toFixed(2),
+        this.formatCurrency(session.totalIncome)
+      ]);
 
-      const worksheet = XLSX.utils.json_to_sheet(worksheetRows);
+      const worksheet = XLSX.utils.aoa_to_sheet([
+        ['Reporte de Jornadas Laborales'],
+        [`Filtrado: ${filterSummary}`],
+        [],
+        ['Resumen'],
+        ['Total Horas', `${this.totalHours().toFixed(2)} hrs`],
+        ['Ganancias Totales', this.formatCurrency(this.totalIncome())],
+        [],
+        ['Fecha', 'Inicio', 'Fin', 'Tarifa', 'Horas', 'Total'],
+        ...detailRows
+      ]);
+
       worksheet['!cols'] = [
         { wch: 14 },
         { wch: 10 },
         { wch: 10 },
-        { wch: 10 },
+        { wch: 14 },
         { wch: 10 },
         { wch: 12 }
       ];
 
-      XLSX.utils.book_append_sheet(workbook, worksheet, 'Historial Filtrado');
+      worksheet['!merges'] = [
+        { s: { r: 0, c: 0 }, e: { r: 0, c: 5 } },
+        { s: { r: 1, c: 0 }, e: { r: 1, c: 5 } }
+      ];
+      worksheet['!autofilter'] = { ref: 'A8:F8' };
+
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'Reporte Jornadas');
 
       const filename = this.buildExportFilename('xlsx');
       await this.saveExcel(workbook, filename);
@@ -489,22 +738,13 @@ export class HistoryPage {
     }
   }
 
-  private filterSessionsByRange(sessions: WorkSession[], fromValue: string, toValue: string): WorkSession[] {
-    const fromTime = this.parseDateTime(fromValue);
-    const toTime = this.parseDateTime(toValue);
-
-    return sessions.filter((session) => {
-      const start = new Date(session.startIso).getTime();
-      const end = new Date(session.endIso).getTime();
-
-      if (!Number.isFinite(start) || !Number.isFinite(end)) {
-        return false;
-      }
-
-      const afterFrom = fromTime === null || start >= fromTime;
-      const beforeTo = toTime === null || end <= toTime;
-      return afterFrom && beforeTo;
-    });
+  private async loadData(): Promise<void> {
+    try {
+      await Promise.all([this.sessionsStore.ensureLoaded(), this.preferences.ensureLoaded()]);
+    } catch (error) {
+      const fallback = error instanceof Error ? error.message : 'No se pudieron cargar los datos.';
+      this.setActionMessage(fallback);
+    }
   }
 
   private parseDateTime(value: string): number | null {
@@ -619,22 +859,17 @@ export class HistoryPage {
     return `${hours}:${minutes}`;
   }
 
-  private toDateTimeLocalInput(iso: string): string {
-    const date = new Date(iso);
-    const adjusted = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
-    return adjusted.toISOString().slice(0, 16);
-  }
-
-  private dateTimeLocalToIso(value: string): string | null {
-    const date = new Date(value);
-    if (!Number.isFinite(date.getTime())) {
-      return null;
-    }
-    return date.toISOString();
-  }
-
   private round2(value: number): number {
     return Math.round(value * 100) / 100;
+  }
+
+  private normalizeSpecificDateValues(value: string | string[] | null | undefined): string[] {
+    const rawValues = Array.isArray(value) ? value : value ? [value] : [];
+    const normalizedValues = rawValues
+      .map((currentValue) => normalizeFilterDateTimeValue(currentValue))
+      .filter((currentValue): currentValue is string => currentValue !== null);
+
+    return Array.from(new Set(normalizedValues)).sort();
   }
 
   private setActionMessage(message: string | null, autoClearMs = 0): void {

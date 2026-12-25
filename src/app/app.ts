@@ -53,11 +53,18 @@ export class App {
       'sunny-outline': sunnyOutline
     });
 
-    void this.preferences.ensureLoaded();
+    // Pages retry the load and show the error in their own message area.
+    this.preferences.ensureLoaded().catch((error: unknown) => {
+      console.error('No se pudieron cargar las preferencias', error);
+    });
   }
 
   protected async toggleDarkMode(): Promise<void> {
-    await this.preferences.setDarkMode(!this.darkMode());
+    try {
+      await this.preferences.setDarkMode(!this.darkMode());
+    } catch (error) {
+      console.error('No se pudo cambiar el tema', error);
+    }
   }
 
 }

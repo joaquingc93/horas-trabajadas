@@ -5,20 +5,61 @@
 </ion-header>
 
 <ion-content [fullscreen]="true">
+  @if (centerGuardVisible()) {
+  <div class="center-guard-backdrop" aria-modal="true" role="dialog" aria-labelledby="center-guard-title">
+    <article class="center-guard-modal">
+      <div class="center-guard-icon" aria-hidden="true">!</div>
+      <h2 id="center-guard-title">Centro de trabajo requerido</h2>
+      <p>
+        Es necesario tener un centro de trabajo activo para registrar jornadas. Si no tienes uno,
+        crealo desde Ajustes.
+      </p>
+      <div class="center-guard-actions">
+        <button type="button" class="center-guard-primary" (click)="goToSettings()">Ir a Ajustes</button>
+        <button type="button" class="center-guard-secondary" (click)="dismissCenterGuard()">Ahora no</button>
+      </div>
+    </article>
+  </div>
+  }
+
   <main class="entry-shell">
-    <section class="entry-card" aria-label="Formulario de registro de jornada">
+    <section class="entry-card" [class.entry-card-guarded]="!hasActiveWorkCenter()" aria-label="Formulario de registro de jornada">
       <div class="entry-card-header">
         <div class="entry-title-block">
           <h1 [class.user-title]="hasUserName()">{{ greetingTitle() }}</h1>
-          <p class="active-work-center">Centro activo: {{ activeWorkCenterName() }}</p>
+          @if (hasMultipleWorkCenters()) {
+          <article class="active-work-center active-work-center-select" aria-label="Centro de trabajo activo">
+            <ion-icon name="business-outline" aria-hidden="true"></ion-icon>
+            <app-work-center-selector
+              class="active-work-center-copy active-work-center-selector"
+              [selectedCenterId]="activeWorkCenterId()"
+              [selectedCenterName]="activeWorkCenterName()"
+              [workCenters]="workCenters()"
+              [disabled]="saving()"
+              [missing]="!hasActiveWorkCenter()"
+              (selectionChange)="onWorkCenterSelectionChange($event)"
+            />
+          </article>
+          } @else {
+          <article class="active-work-center" [class.active-work-center-missing]="!hasActiveWorkCenter()">
+            <ion-icon name="business-outline" aria-hidden="true"></ion-icon>
+            <div class="active-work-center-copy">
+              <p>Centro activo</p>
+              <strong>{{ activeWorkCenterName() }}</strong>
+            </div>
+          </article>
+          }
         </div>
-        <button type="button" class="new-session" (click)="startNewSession()">
-          <ion-icon name="add-circle-outline" aria-hidden="true"></ion-icon>
-          <span>Nueva sesión</span>
-        </button>
       </div>
 
-      <form [formGroup]="form" class="entry-form">
+      @if (!hasActiveWorkCenter() && !centerGuardVisible() && !loadFailed()) {
+      <p class="center-guard-inline" aria-live="polite">
+        No tienes centro activo. Debes crear o seleccionar un centro antes de guardar jornadas.
+        <button type="button" (click)="goToSettings()">Ir a Ajustes</button>
+      </p>
+      }
+
+      <form [formGroup]="form" class="entry-form" [class.entry-form-disabled]="!hasActiveWorkCenter()">
         <div class="field-group">
           <label for="start-picker-button">Fecha y Hora de Inicio</label>
           <button
@@ -26,6 +67,7 @@
             type="button"
             class="field-item field-picker"
             [class.field-error]="isControlInvalid('start')"
+            [disabled]="!hasActiveWorkCenter()"
             (click)="openDateModal('start')"
           >
             <span class="field-picker-label">{{ dateButtonLabel('start') }}</span>
@@ -43,6 +85,7 @@
             type="button"
             class="field-item field-picker"
             [class.field-error]="isControlInvalid('end')"
+            [disabled]="!hasActiveWorkCenter()"
             (click)="openDateModal('end')"
           >
             <span class="field-picker-label">{{ dateButtonLabel('end') }}</span>
@@ -62,6 +105,7 @@
               min="0"
               step="0.01"
               formControlName="hourlyRate"
+              [disabled]="!hasActiveWorkCenter()"
             />
           </div>
         </div>
@@ -89,8 +133,13 @@
         <p class="error-message">{{ errorMessage() }}</p>
         }
 
-        <button type="button" class="save-button" [disabled]="saving()" (click)="saveSession()">
-          {{ saving() ? 'Guardando...' : 'Guardar sesión' }}
+        <button
+          type="button"
+          class="save-button"
+          [disabled]="saving() || (!hasActiveWorkCenter() && !needsReload())"
+          (click)="saveSession()"
+        >
+          {{ saving() ? 'Guardando...' : needsReload() ? 'Reintentar' : 'Guardar sesión' }}
         </button>
       </form>
     </section>
@@ -115,9 +164,9 @@
         id="start-datetime"
         presentation="date-time"
         locale="es-ES"
-        hourCycle="h12"
+        hourCycle="h23"
         [showDefaultTimeLabel]="false"
-        [value]="draftStartIso()"
+        [value]="draftStart()"
         (ionChange)="onDateSelection('start', $event.detail.value)"
       >
         <span slot="time-label" class="picker-time-slot">Hora entrada</span>
@@ -149,9 +198,9 @@
         id="end-datetime"
         presentation="date-time"
         locale="es-ES"
-        hourCycle="h12"
+        hourCycle="h23"
         [showDefaultTimeLabel]="false"
-        [value]="draftEndIso()"
+        [value]="draftEnd()"
         (ionChange)="onDateSelection('end', $event.detail.value)"
       >
         <span slot="time-label" class="picker-time-slot">Hora salida</span>

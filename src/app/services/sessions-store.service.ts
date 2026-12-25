@@ -9,27 +9,28 @@ export class SessionsStoreService {
   private readonly sessionsSignal = signal<WorkSession[]>([]);
   private readonly loadingSignal = signal<boolean>(false);
   private ready = false;
+  private loadPromise: Promise<void> | null = null;
 
   readonly sessions = computed(() => this.sessionsSignal());
   readonly hasSessions = computed(() => this.sessionsSignal().length > 0);
   readonly loading = computed(() => this.loadingSignal());
 
-  async ensureLoaded(): Promise<void> {
+  /**
+   * Loads the stored sessions once. When the read fails the store stays not ready and rejects,
+   * so no mutation can overwrite the stored data with an empty list; a later call retries.
+   */
+  ensureLoaded(): Promise<void> {
     if (this.ready) {
-      return;
+      return Promise.resolve();
     }
-    this.loadingSignal.set(true);
-    try {
-      const stored = await this.storage.readAll();
-      this.sessionsSignal.set(stored);
-      this.ready = true;
-    } catch (error) {
-      console.error('No se pudo cargar el historial', error);
-      this.sessionsSignal.set([]);
-      this.ready = true;
-    } finally {
-      this.loadingSignal.set(false);
+
+    if (this.loadPromise === null) {
+      this.loadPromise = this.load().finally(() => {
+        this.loadPromise = null;
+      });
     }
+
+    return this.loadPromise;
   }
 
   async add(
@@ -107,10 +108,50 @@ export class SessionsStoreService {
     await this.storage.saveAll(updated);
   }
 
+  countByWorkCenterId(workCenterId: string): number {
+    const normalizedId = workCenterId.trim();
+    if (!normalizedId) {
+      return 0;
+    }
+
+    return this.sessionsSignal().filter((session) => session.workCenterId === normalizedId).length;
+  }
+
+  async removeByWorkCenterId(workCenterId: string): Promise<number> {
+    await this.ensureLoaded();
+
+    const normalizedId = this.sanitizeWorkCenterId(workCenterId);
+    const existing = this.sessionsSignal();
+    const updated = existing.filter((session) => session.workCenterId !== normalizedId);
+    const removedCount = existing.length - updated.length;
+
+    if (removedCount <= 0) {
+      return 0;
+    }
+
+    this.sessionsSignal.set(updated);
+    await this.storage.saveAll(updated);
+    return removedCount;
+  }
+
   async clear(): Promise<void> {
     await this.ensureLoaded();
     this.sessionsSignal.set([]);
     await this.storage.clear();
+  }
+
+  private async load(): Promise<void> {
+    this.loadingSignal.set(true);
+    try {
+      const stored = await this.storage.readAll();
+      this.sessionsSignal.set(stored);
+      this.ready = true;
+    } catch (error) {
+      console.error('No se pudo cargar el historial', error);
+      throw new Error('No se pudo cargar el historial. Cierra y vuelve a abrir la app e inténtalo de nuevo.');
+    } finally {
+      this.loadingSignal.set(false);
+    }
   }
 
   private validateDateRange(startIso: string, endIso: string): void {

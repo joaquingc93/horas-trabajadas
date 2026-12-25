@@ -1,16 +1,16 @@
 import { inject, Injectable } from '@angular/core';
 import { Storage } from '@ionic/storage-angular';
 
+import { LEGACY_WORK_CENTER_ID } from '../models/work-center';
 import { WORK_SESSIONS_STORAGE_KEY, WorkSession } from '../models/work-session';
-import { DEFAULT_WORK_CENTER_ID } from '../models/work-center';
 
 @Injectable({ providedIn: 'root' })
 export class SessionStorageService {
   private readonly storage = inject(Storage);
-  private readonly initPromise = this.storage.create();
+  private initPromise: Promise<unknown> | null = null;
 
   async readAll(): Promise<WorkSession[]> {
-    await this.initPromise;
+    await this.ensureInitialized();
     const stored = await this.storage.get(WORK_SESSIONS_STORAGE_KEY);
     if (!stored || !Array.isArray(stored)) {
       return [];
@@ -21,13 +21,25 @@ export class SessionStorageService {
   }
 
   async saveAll(sessions: WorkSession[]): Promise<void> {
-    await this.initPromise;
+    await this.ensureInitialized();
     await this.storage.set(WORK_SESSIONS_STORAGE_KEY, sessions);
   }
 
   async clear(): Promise<void> {
-    await this.initPromise;
+    await this.ensureInitialized();
     await this.storage.remove(WORK_SESSIONS_STORAGE_KEY);
+  }
+
+  // create() is retried on the next call if it fails, instead of caching the rejection forever.
+  private ensureInitialized(): Promise<unknown> {
+    if (this.initPromise === null) {
+      this.initPromise = this.storage.create().catch((error: unknown) => {
+        this.initPromise = null;
+        throw error;
+      });
+    }
+
+    return this.initPromise;
   }
 
   private normalizeSession(value: unknown): WorkSession | null {
@@ -36,7 +48,8 @@ export class SessionStorageService {
     }
 
     const id = this.getString(value, 'id');
-    const workCenterId = this.getString(value, 'workCenterId') ?? DEFAULT_WORK_CENTER_ID;
+    // Older app versions wrote sessions without a work center; keep them under the legacy one.
+    const workCenterId = this.getString(value, 'workCenterId') ?? LEGACY_WORK_CENTER_ID;
     const startIso = this.getString(value, 'startIso');
     const endIso = this.getString(value, 'endIso');
     const createdAtIso = this.getString(value, 'createdAtIso');

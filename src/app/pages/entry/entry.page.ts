@@ -10,6 +10,7 @@ import {
   ValidationErrors,
   Validators
 } from '@angular/forms';
+import { Router } from '@angular/router';
 import { startWith } from 'rxjs';
 
 import {
@@ -23,10 +24,18 @@ import {
   IonToolbar
 } from '@ionic/angular/standalone';
 import { addIcons } from 'ionicons';
-import { addCircleOutline, calendarOutline } from 'ionicons/icons';
+import { businessOutline, calendarOutline } from 'ionicons/icons';
 
+import { WorkCenterSelectorComponent } from '../../components/work-center-selector/work-center-selector.component';
 import { PreferencesService } from '../../services/preferences.service';
 import { SessionsStoreService } from '../../services/sessions-store.service';
+import {
+  buildDefaultLocalRange,
+  localDateTimeToIso,
+  toLocalDateTimeString
+} from '../../utils/local-datetime.util';
+
+const DEFAULT_SESSION_HOURS = 2;
 
 type SessionFormGroup = FormGroup<{
   start: FormControl<string>;
@@ -39,6 +48,7 @@ type SessionFormGroup = FormGroup<{
   imports: [
     CommonModule,
     ReactiveFormsModule,
+    WorkCenterSelectorComponent,
     IonContent,
     IonDatetime,
     IonHeader,
@@ -54,6 +64,7 @@ type SessionFormGroup = FormGroup<{
 })
 export class EntryPage {
   private readonly fb = inject(NonNullableFormBuilder);
+  private readonly router = inject(Router);
   private readonly sessionsStore = inject(SessionsStoreService);
   private readonly preferences = inject(PreferencesService);
 
@@ -65,8 +76,12 @@ export class EntryPage {
   protected readonly lastSessionIncome = signal<number | null>(null);
   protected readonly startModalOpen = signal(false);
   protected readonly endModalOpen = signal(false);
-  protected readonly draftStartIso = signal(new Date().toISOString());
-  protected readonly draftEndIso = signal(new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString());
+  private readonly initialRange = buildDefaultLocalRange(new Date(), DEFAULT_SESSION_HOURS);
+  protected readonly draftStart = signal(this.initialRange.start);
+  protected readonly draftEnd = signal(this.initialRange.end);
+  protected readonly centerGuardDismissed = signal(false);
+  /** The stored data could not be read, so a missing active center is unknown, not real. */
+  protected readonly loadFailed = signal(false);
 
   protected readonly form: SessionFormGroup = this.fb.group({
     start: this.fb.control('', { validators: [Validators.required] }),
@@ -112,10 +127,22 @@ export class EntryPage {
   protected readonly activeWorkCenterName = computed(
     () => this.preferences.activeWorkCenter()?.name ?? 'Sin centro activo'
   );
+  protected readonly workCenters = computed(() => this.preferences.workCenters());
+  protected readonly hasMultipleWorkCenters = computed(() => this.workCenters().length > 1);
+  protected readonly activeWorkCenterId = computed(() => this.preferences.activeWorkCenterId());
+  protected readonly hasActiveWorkCenter = computed(
+    () => this.preferences.activeWorkCenterId().trim().length > 0
+  );
+  protected readonly centerGuardVisible = computed(
+    () => !this.hasActiveWorkCenter() && !this.centerGuardDismissed() && !this.loadFailed()
+  );
+
+  /** Preferences are unknown: reload them before saving, so the real center and rate are used. */
+  protected readonly needsReload = computed(() => this.loadFailed() && !this.hasActiveWorkCenter());
 
   constructor() {
     addIcons({
-      'add-circle-outline': addCircleOutline,
+      'business-outline': businessOutline,
       'calendar-outline': calendarOutline
     });
 
@@ -126,6 +153,11 @@ export class EntryPage {
 
   protected async saveSession(): Promise<void> {
     this.errorMessage.set(null);
+
+    if (this.needsReload()) {
+      await this.initializePage();
+      return;
+    }
 
     if (this.form.invalid) {
       this.form.markAllAsTouched();
@@ -140,14 +172,24 @@ export class EntryPage {
       return;
     }
 
-    const activeWorkCenterId = this.preferences.activeWorkCenterId().trim();
-    if (!activeWorkCenterId) {
-      this.errorMessage.set('Selecciona un centro de trabajo activo en Ajustes.');
+    try {
+      await Promise.all([this.sessionsStore.ensureLoaded(), this.preferences.ensureLoaded()]);
+      this.loadFailed.set(false);
+    } catch (error) {
+      const fallback = error instanceof Error ? error.message : 'No se pudieron cargar los datos.';
+      this.errorMessage.set(fallback);
       return;
     }
 
-    const startIso = this.dateTimeLocalToIso(formValue.start);
-    const endIso = this.dateTimeLocalToIso(formValue.end);
+    const activeWorkCenterId = this.preferences.activeWorkCenterId().trim();
+    if (!activeWorkCenterId) {
+      this.centerGuardDismissed.set(false);
+      this.errorMessage.set('Selecciona o crea un centro de trabajo antes de guardar la jornada.');
+      return;
+    }
+
+    const startIso = localDateTimeToIso(formValue.start);
+    const endIso = localDateTimeToIso(formValue.end);
     if (!startIso || !endIso) {
       this.errorMessage.set('Ingresa fechas y horas válidas para registrar la sesión.');
       return;
@@ -159,7 +201,14 @@ export class EntryPage {
       const created = await this.sessionsStore.add(startIso, endIso, hourlyRate, activeWorkCenterId);
       this.lastSessionHours.set(created.durationHours);
       this.lastSessionIncome.set(created.totalIncome);
-      this.resetSessionForm(false);
+
+      try {
+        await this.preferences.update({ defaultHourlyRate: hourlyRate });
+      } catch (error) {
+        console.warn('No se pudo persistir la tarifa por hora', error);
+      }
+
+      this.resetSessionForm(hourlyRate);
       this.toastMessage.set('Sesión guardada correctamente.');
       this.toastOpen.set(true);
     } catch (error) {
@@ -170,20 +219,40 @@ export class EntryPage {
     }
   }
 
-  protected startNewSession(): void {
-    this.resetSessionForm(true);
+  protected dismissCenterGuard(): void {
+    this.centerGuardDismissed.set(true);
+  }
+
+  protected async goToSettings(): Promise<void> {
+    this.centerGuardDismissed.set(true);
+    await this.router.navigate(['/settings']);
+  }
+
+  protected async onWorkCenterSelectionChange(selectedCenterId: string): Promise<void> {
+    const trimmedCenterId = selectedCenterId.trim();
+    if (!trimmedCenterId || trimmedCenterId === this.preferences.activeWorkCenterId()) {
+      return;
+    }
+
+    try {
+      await this.preferences.setActiveWorkCenter(trimmedCenterId);
+      this.errorMessage.set(null);
+    } catch (error) {
+      const fallback = error instanceof Error ? error.message : 'No se pudo cambiar el centro activo.';
+      this.errorMessage.set(fallback);
+    }
   }
 
   protected openDateModal(field: 'start' | 'end'): void {
+    const defaults = buildDefaultLocalRange(new Date(), DEFAULT_SESSION_HOURS);
+
     if (field === 'start') {
-      this.draftStartIso.set(this.form.controls.start.value || new Date().toISOString());
+      this.draftStart.set(this.form.controls.start.value || defaults.start);
       this.startModalOpen.set(true);
       return;
     }
 
-    this.draftEndIso.set(
-      this.form.controls.end.value || new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString()
-    );
+    this.draftEnd.set(this.form.controls.end.value || defaults.end);
     this.endModalOpen.set(true);
   }
 
@@ -202,15 +271,18 @@ export class EntryPage {
     }
 
     if (field === 'start') {
-      this.draftStartIso.set(value);
+      this.draftStart.set(value);
       return;
     }
 
-    this.draftEndIso.set(value);
+    this.draftEnd.set(value);
   }
 
   protected applyDateSelection(field: 'start' | 'end'): void {
-    const value = field === 'start' ? this.draftStartIso() : this.draftEndIso();
+    const value = toLocalDateTimeString(field === 'start' ? this.draftStart() : this.draftEnd());
+    if (value === null) {
+      return;
+    }
 
     this.form.controls[field].setValue(value);
     this.form.controls[field].markAsTouched();
@@ -235,7 +307,7 @@ export class EntryPage {
       year: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
-      hourCycle: 'h12'
+      hourCycle: 'h23'
     }).format(date);
   }
 
@@ -256,13 +328,24 @@ export class EntryPage {
   }
 
   private async initializePage(): Promise<void> {
-    await Promise.all([this.sessionsStore.ensureLoaded(), this.preferences.ensureLoaded()]);
+    try {
+      await Promise.all([this.sessionsStore.ensureLoaded(), this.preferences.ensureLoaded()]);
+      this.loadFailed.set(false);
+    } catch (error) {
+      // Saving retries the load, so the form stays usable and the error is shown meanwhile.
+      const fallback = error instanceof Error ? error.message : 'No se pudieron cargar los datos.';
+      this.loadFailed.set(true);
+      this.errorMessage.set(fallback);
+    }
+    this.centerGuardDismissed.set(false);
+
     const defaultRate = this.preferences.defaultHourlyRate();
+    const range = buildDefaultLocalRange(new Date(), DEFAULT_SESSION_HOURS);
 
     this.form.patchValue(
       {
-        start: new Date().toISOString(),
-        end: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+        start: range.start,
+        end: range.end,
         hourlyRate: defaultRate.toFixed(2)
       },
       { emitEvent: true }
@@ -300,16 +383,8 @@ export class EntryPage {
     return Math.round(value * 100) / 100;
   }
 
-  private dateTimeLocalToIso(value: string): string | null {
-    const date = new Date(value);
-    if (!Number.isFinite(date.getTime())) {
-      return null;
-    }
-    return date.toISOString();
-  }
-
-  private resetSessionForm(clearLastSaved: boolean): void {
-    const defaultRate = this.preferences.defaultHourlyRate();
+  private resetSessionForm(hourlyRateToKeep?: number): void {
+    const defaultRate = hourlyRateToKeep ?? this.preferences.defaultHourlyRate();
     this.form.reset(
       {
         start: '',
@@ -322,13 +397,9 @@ export class EntryPage {
     this.form.markAsUntouched();
     this.errorMessage.set(null);
 
-    if (clearLastSaved) {
-      this.lastSessionHours.set(null);
-      this.lastSessionIncome.set(null);
-    }
-
-    this.draftStartIso.set(new Date().toISOString());
-    this.draftEndIso.set(new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString());
+    const range = buildDefaultLocalRange(new Date(), DEFAULT_SESSION_HOURS);
+    this.draftStart.set(range.start);
+    this.draftEnd.set(range.end);
   }
 
 }
