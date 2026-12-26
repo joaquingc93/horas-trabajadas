@@ -458,6 +458,10 @@ ion-content {
   color: #8e8e93;
 }
 
+.session-date-col .session-year {
+  display: block;
+}
+
 .session-main-col {
   min-width: 0;
   display: grid;

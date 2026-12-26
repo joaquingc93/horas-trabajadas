@@ -83,4 +83,50 @@ describe('SessionsStoreService', () => {
     expect(saveAll).toHaveBeenCalledTimes(1);
     expect(saveAll.mock.calls[0][0].map((session) => session.id)).toEqual([created.id, 'stored-1']);
   });
+
+  it.each([
+    ['add', () => store.add('2026-03-15T08:00:00.000Z', '2026-03-15T10:00:00.000Z', 10, 'center-1')],
+    ['update', () => store.update('stored-1', '2026-03-20T08:00:00.000Z', '2026-03-20T10:00:00.000Z', 9)],
+    ['remove', () => store.remove('stored-1')],
+    ['removeByWorkCenterId', () => store.removeByWorkCenterId('center-1')]
+  ])('leaves the list untouched when %s cannot be saved', async (_, mutate) => {
+    await store.ensureLoaded();
+    saveAll.mockRejectedValueOnce(new Error('No space left'));
+
+    await expect(mutate()).rejects.toThrow('No space left');
+
+    expect(store.sessions()).toEqual([stored]);
+  });
+
+  it('leaves the list untouched when clear fails', async () => {
+    await store.ensureLoaded();
+    clear.mockRejectedValueOnce(new Error('No space left'));
+
+    await expect(store.clear()).rejects.toThrow('No space left');
+
+    expect(store.sessions()).toEqual([stored]);
+  });
+
+  it('does not apply a failed removal together with the next successful save', async () => {
+    await store.ensureLoaded();
+    saveAll.mockRejectedValueOnce(new Error('No space left'));
+    await expect(store.remove('stored-1')).rejects.toThrow();
+
+    const created = await store.add('2026-03-15T08:00:00.000Z', '2026-03-15T10:00:00.000Z', 10, 'center-1');
+
+    expect(saveAll.mock.lastCall?.[0].map((session) => session.id)).toEqual([created.id, 'stored-1']);
+  });
+
+  it('keeps every change when several are requested at once', async () => {
+    saveAll.mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 5)));
+
+    const [first, second] = await Promise.all([
+      store.add('2026-03-15T08:00:00.000Z', '2026-03-15T10:00:00.000Z', 10, 'center-1'),
+      store.add('2026-03-16T08:00:00.000Z', '2026-03-16T10:00:00.000Z', 10, 'center-1'),
+      store.remove('stored-1')
+    ]);
+
+    expect(store.sessions().map((session) => session.id)).toEqual([second.id, first.id]);
+    expect(saveAll.mock.lastCall?.[0]).toEqual(store.sessions());
+  });
 });

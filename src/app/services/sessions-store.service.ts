@@ -10,6 +10,7 @@ export class SessionsStoreService {
   private readonly loadingSignal = signal<boolean>(false);
   private ready = false;
   private loadPromise: Promise<void> | null = null;
+  private lastMutation: Promise<unknown> = Promise.resolve();
 
   readonly sessions = computed(() => this.sessionsSignal());
   readonly hasSessions = computed(() => this.sessionsSignal().length > 0);
@@ -59,10 +60,10 @@ export class SessionsStoreService {
       totalIncome,
       createdAtIso: new Date().toISOString()
     };
-    const updated = [newSession, ...this.sessionsSignal()];
-    this.sessionsSignal.set(updated);
-    await this.storage.saveAll(updated);
-    return newSession;
+    return this.runExclusive(async () => {
+      await this.persist([newSession, ...this.sessionsSignal()]);
+      return newSession;
+    });
   }
 
   async update(id: string, startIso: string, endIso: string, hourlyRate: number): Promise<WorkSession> {
@@ -77,35 +78,35 @@ export class SessionsStoreService {
     const durationHours = this.calculateDuration(startIso, endIso);
     const totalIncome = this.calculateTotalIncome(durationHours, normalizedRate);
 
-    const existing = this.sessionsSignal();
-    const index = existing.findIndex((session) => session.id === id);
-    if (index < 0) {
-      throw new Error('No se encontró la sesión a editar.');
-    }
+    return this.runExclusive(async () => {
+      const existing = this.sessionsSignal();
+      const index = existing.findIndex((session) => session.id === id);
+      if (index < 0) {
+        throw new Error('No se encontró la sesión a editar.');
+      }
 
-    const current = existing[index];
-    const nextSession: WorkSession = {
-      ...current,
-      startIso,
-      endIso,
-      durationHours,
-      hourlyRate: normalizedRate,
-      totalIncome
-    };
+      const nextSession: WorkSession = {
+        ...existing[index],
+        startIso,
+        endIso,
+        durationHours,
+        hourlyRate: normalizedRate,
+        totalIncome
+      };
 
-    const updated = [...existing];
-    updated[index] = nextSession;
-    this.sessionsSignal.set(updated);
-    await this.storage.saveAll(updated);
+      const updated = [...existing];
+      updated[index] = nextSession;
+      await this.persist(updated);
 
-    return nextSession;
+      return nextSession;
+    });
   }
 
   async remove(id: string): Promise<void> {
     await this.ensureLoaded();
-    const updated = this.sessionsSignal().filter((session) => session.id !== id);
-    this.sessionsSignal.set(updated);
-    await this.storage.saveAll(updated);
+    await this.runExclusive(() =>
+      this.persist(this.sessionsSignal().filter((session) => session.id !== id))
+    );
   }
 
   countByWorkCenterId(workCenterId: string): number {
@@ -121,23 +122,38 @@ export class SessionsStoreService {
     await this.ensureLoaded();
 
     const normalizedId = this.sanitizeWorkCenterId(workCenterId);
-    const existing = this.sessionsSignal();
-    const updated = existing.filter((session) => session.workCenterId !== normalizedId);
-    const removedCount = existing.length - updated.length;
+    return this.runExclusive(async () => {
+      const existing = this.sessionsSignal();
+      const updated = existing.filter((session) => session.workCenterId !== normalizedId);
+      const removedCount = existing.length - updated.length;
 
-    if (removedCount <= 0) {
-      return 0;
-    }
+      if (removedCount > 0) {
+        await this.persist(updated);
+      }
 
-    this.sessionsSignal.set(updated);
-    await this.storage.saveAll(updated);
-    return removedCount;
+      return removedCount;
+    });
   }
 
   async clear(): Promise<void> {
     await this.ensureLoaded();
-    this.sessionsSignal.set([]);
-    await this.storage.clear();
+    await this.runExclusive(async () => {
+      await this.storage.clear();
+      this.sessionsSignal.set([]);
+    });
+  }
+
+  /** Saves first, so the list never shows a change that is not stored. */
+  private async persist(sessions: WorkSession[]): Promise<void> {
+    await this.storage.saveAll(sessions);
+    this.sessionsSignal.set(sessions);
+  }
+
+  /** Runs mutations one at a time, so each one starts from the result of the previous one. */
+  private runExclusive<T>(mutation: () => Promise<T>): Promise<T> {
+    const result = this.lastMutation.then(mutation);
+    this.lastMutation = result.catch(() => undefined);
+    return result;
   }
 
   private async load(): Promise<void> {

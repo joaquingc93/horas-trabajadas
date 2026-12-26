@@ -193,6 +193,7 @@
           <div class="session-date-col">
             <strong>{{ formatDateLabel(session.startIso) }}</strong>
             <span>{{ formatWeekDay(session.startIso) }}</span>
+            <span class="session-year">{{ formatYear(session.startIso) }}</span>
           </div>
 
           <div class="session-main-col">
@@ -456,7 +457,12 @@
   </ng-template>
 </ion-modal>
 
-<ion-modal cssClass="history-delete-modal" [isOpen]="deleteModalOpen()" (didDismiss)="closeDeleteModal()">
+<ion-modal
+  cssClass="history-delete-modal"
+  [isOpen]="deleteModalOpen()"
+  [backdropDismiss]="!deletingPendingSession()"
+  (didDismiss)="closeDeleteModal()"
+>
   <ng-template>
     <ion-header class="delete-header">
       <ion-toolbar>
@@ -482,6 +488,10 @@
           />
           <span>Confirmo que deseo eliminar esta sesión.</span>
         </label>
+
+        @if (deleteModalError()) {
+        <p class="delete-error" role="alert">{{ deleteModalError() }}</p>
+        }
 
         <div class="delete-actions">
           <button type="button" class="delete-cancel-action" [disabled]="deletingPendingSession()" (click)="closeDeleteModal()">

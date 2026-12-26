@@ -50,6 +50,15 @@ interface HistoryPageInternals {
   openEditModal(session: WorkSession): void;
   closeEditModal(): void;
   saveEdition(): Promise<void>;
+  deleteModalOpen(): boolean;
+  deleteModalError(): string | null;
+  deleteAcknowledged: { set(value: boolean): void };
+  openDeleteModal(session: WorkSession): void;
+  closeDeleteModal(): void;
+  confirmDeleteSession(): Promise<void>;
+  pendingDeleteLabel(): string;
+  formatYear(iso: string): string;
+  formatTimeRange(session: WorkSession): string;
 }
 
 describe('HistoryPage', () => {
@@ -65,17 +74,20 @@ describe('HistoryPage', () => {
   };
 
   let update: ReturnType<typeof vi.fn<(...args: unknown[]) => Promise<WorkSession>>>;
+  let remove: ReturnType<typeof vi.fn<(id: string) => Promise<void>>>;
   let page: HistoryPageInternals;
 
   beforeEach(() => {
     update = vi.fn<(...args: unknown[]) => Promise<WorkSession>>().mockResolvedValue(session);
+
+    remove = vi.fn<(id: string) => Promise<void>>().mockResolvedValue(undefined);
 
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
         {
           provide: SessionsStoreService,
-          useValue: { sessions: signal([session]), ensureLoaded: async () => undefined, update }
+          useValue: { sessions: signal([session]), ensureLoaded: async () => undefined, update, remove }
         },
         {
           provide: PreferencesService,
@@ -158,6 +170,39 @@ describe('HistoryPage', () => {
 
     page.openEditModal(session);
     expect(page.editModalError()).toBeNull();
+  });
+
+  it('shows a failed deletion inside the modal and clears it on a new attempt', async () => {
+    remove.mockRejectedValueOnce(new Error('No space left'));
+    page.openDeleteModal(session);
+
+    await page.confirmDeleteSession();
+
+    expect(page.deleteModalOpen()).toBe(true);
+    expect(page.deleteModalError()).toBe('No space left');
+    expect(page.actionMessage()).toBeNull();
+
+    await page.confirmDeleteSession();
+
+    expect(page.deleteModalOpen()).toBe(false);
+    expect(page.deleteModalError()).toBeNull();
+    expect(page.actionMessage()).toBe('Sesión eliminada.');
+  });
+
+  it('shows the year in the list and in the deletion summary', () => {
+    page.openDeleteModal(session);
+
+    expect(page.formatYear(session.startIso)).toBe('2026');
+    expect(page.pendingDeleteLabel()).toContain('2026');
+  });
+
+  it.each([
+    ['the same day', new Date(2026, 2, 14, 10, 0), '08:00 - 10:00'],
+    ['the next day', new Date(2026, 2, 15, 9, 0), '08:00 - 09:00 (+1 día)'],
+    ['midnight', new Date(2026, 2, 15, 0, 0), '08:00 - 00:00 (+1 día)'],
+    ['several days later', new Date(2026, 2, 30, 9, 0), '08:00 - 09:00 (+16 días)']
+  ])('marks when the session ends on %s', (_, end, expected) => {
+    expect(page.formatTimeRange({ ...session, endIso: end.toISOString() })).toBe(expected);
   });
 
   describe.each([

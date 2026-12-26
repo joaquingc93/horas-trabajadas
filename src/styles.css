@@ -278,7 +278,8 @@ ion-modal.history-edit-modal .edit-field input:focus-visible {
   box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.2);
 }
 
-ion-modal.history-edit-modal .edit-error {
+ion-modal.history-edit-modal .edit-error,
+ion-modal.history-delete-modal .delete-error {
   margin: 0;
   border: 1px solid rgba(239, 68, 68, 0.35);
   border-radius: 12px;
@@ -343,7 +344,9 @@ html.theme-dark ion-modal.history-edit-modal .edit-field label {
 }
 
 body.theme-dark ion-modal.history-edit-modal .edit-error,
-html.theme-dark ion-modal.history-edit-modal .edit-error {
+html.theme-dark ion-modal.history-edit-modal .edit-error,
+body.theme-dark ion-modal.history-delete-modal .delete-error,
+html.theme-dark ion-modal.history-delete-modal .delete-error {
   border-color: rgba(248, 113, 113, 0.45);
   background: rgba(127, 29, 29, 0.35);
   color: #fecaca;

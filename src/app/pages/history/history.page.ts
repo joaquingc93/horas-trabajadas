@@ -49,7 +49,11 @@ import { HistorySortDirection, sortSessionsByStartDate } from './history-session
 import { WorkSession } from '../../models/work-session';
 import { PreferencesService } from '../../services/preferences.service';
 import { SessionsStoreService } from '../../services/sessions-store.service';
-import { localDateTimeToIso, toLocalDateTimeString } from '../../utils/local-datetime.util';
+import {
+  countLocalDaysBetween,
+  localDateTimeToIso,
+  toLocalDateTimeString
+} from '../../utils/local-datetime.util';
 
 // Rejection message used by @capacitor/share on Android and iOS when the sheet is dismissed.
 const SHARE_CANCELED_MESSAGE = 'Share canceled';
@@ -111,6 +115,7 @@ export class HistoryPage {
   protected readonly deleteModalOpen = signal(false);
   protected readonly pendingDeleteSession = signal<WorkSession | null>(null);
   protected readonly deleteAcknowledged = signal(false);
+  protected readonly deleteModalError = signal<string | null>(null);
   protected readonly editModalOpen = signal(false);
   protected readonly editingSessionId = signal<string | null>(null);
   protected readonly editStartModalOpen = signal(false);
@@ -351,8 +356,21 @@ export class HistoryPage {
     return this.capitalize(this.weekdayFormatter.format(date).replace('.', ''));
   }
 
+  protected formatYear(iso: string): string {
+    return `${new Date(iso).getFullYear()}`;
+  }
+
   protected formatTimeRange(session: WorkSession): string {
-    return `${this.timeFormatter.format(new Date(session.startIso))} - ${this.timeFormatter.format(new Date(session.endIso))}`;
+    const start = new Date(session.startIso);
+    const end = new Date(session.endIso);
+    const range = `${this.timeFormatter.format(start)} - ${this.timeFormatter.format(end)}`;
+    const extraDays = countLocalDaysBetween(start, end);
+
+    if (extraDays <= 0) {
+      return range;
+    }
+
+    return `${range} (+${extraDays} ${extraDays === 1 ? 'día' : 'días'})`;
   }
 
   protected formatHours(value: number): string {
@@ -407,6 +425,7 @@ export class HistoryPage {
       return;
     }
 
+    this.deleteModalError.set(null);
     this.pendingDeleteSession.set(session);
     this.deleteAcknowledged.set(false);
     this.deleteModalOpen.set(true);
@@ -435,7 +454,7 @@ export class HistoryPage {
       return '';
     }
 
-    return `${this.formatDateLabel(session.startIso)} · ${this.formatTimeRange(session)}`;
+    return `${this.formatDateLabel(session.startIso)} ${this.formatYear(session.startIso)} · ${this.formatTimeRange(session)}`;
   }
 
   protected async confirmDeleteSession(): Promise<void> {
@@ -445,6 +464,7 @@ export class HistoryPage {
     }
 
     this.deletingId.set(session.id);
+    this.deleteModalError.set(null);
     this.setActionMessage(null);
 
     try {
@@ -453,7 +473,7 @@ export class HistoryPage {
       this.resetDeleteDialog();
     } catch (error) {
       const fallback = error instanceof Error ? error.message : 'No se pudo eliminar la sesión.';
-      this.setActionMessage(fallback);
+      this.deleteModalError.set(fallback);
     } finally {
       this.deletingId.set(null);
     }
@@ -891,6 +911,7 @@ export class HistoryPage {
   }
 
   private resetDeleteDialog(): void {
+    this.deleteModalError.set(null);
     this.deleteModalOpen.set(false);
     this.pendingDeleteSession.set(null);
     this.deleteAcknowledged.set(false);

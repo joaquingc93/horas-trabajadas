@@ -54,3 +54,10 @@ function parseDateTime(value: Date | string): Date | null {
   const date = new Date(LOCAL_DATE_ONLY.test(value) ? `${value}T00:00` : value);
   return Number.isFinite(date.getTime()) ? date : null;
 }
+
+/** Calendar days from one local date to another; UTC arithmetic keeps DST days at 24 hours. */
+export function countLocalDaysBetween(start: Date, end: Date): number {
+  const startDay = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
+  const endDay = Date.UTC(end.getFullYear(), end.getMonth(), end.getDate());
+  return Math.round((endDay - startDay) / 86_400_000);
+}
