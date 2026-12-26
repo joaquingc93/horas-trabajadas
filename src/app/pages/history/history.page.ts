@@ -36,6 +36,7 @@ import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 
 import { WorkCenterSelectorComponent } from '../../components/work-center-selector/work-center-selector.component';
+import { buildExportSheet } from './history-export-sheet.util';
 import { normalizeFilterDateTimeValue, parseFilterDateTime } from './history-filter-datetime.util';
 import { filterSessionsByStartDateRange } from './history-range-filter.util';
 import {
@@ -49,6 +50,9 @@ import { WorkSession } from '../../models/work-session';
 import { PreferencesService } from '../../services/preferences.service';
 import { SessionsStoreService } from '../../services/sessions-store.service';
 import { localDateTimeToIso, toLocalDateTimeString } from '../../utils/local-datetime.util';
+
+// Rejection message used by @capacitor/share on Android and iOS when the sheet is dismissed.
+const SHARE_CANCELED_MESSAGE = 'Share canceled';
 
 type HistoryFilterMode = 'range' | 'specific-dates';
 type WorkSessionDateHighlight = {
@@ -667,8 +671,11 @@ export class HistoryPage {
       doc.text(`Fecha de generacion: ${this.formatDateForPdf(new Date().toISOString())}`, 200, finalY + 56);
 
       const filename = this.buildExportFilename('pdf');
-      await this.savePdf(doc, filename);
-      this.setActionMessage('PDF exportado correctamente.', 3200);
+      const completed = await this.savePdf(doc, filename);
+      this.setActionMessage(
+        completed ? 'PDF exportado correctamente.' : 'Exportación cancelada.',
+        3200
+      );
     } catch (error) {
       console.error('No se pudo exportar el PDF', error);
       this.setActionMessage('No se pudo exportar el PDF.');
@@ -688,48 +695,28 @@ export class HistoryPage {
 
     try {
       const workbook = XLSX.utils.book_new();
-      const filterSummary = this.currentFilterSummary();
-      const detailRows = rows.map((session) => [
-        this.formatDateForPdf(session.startIso),
-        this.formatTimeForPdf(session.startIso),
-        this.formatTimeForPdf(session.endIso),
-        `$${session.hourlyRate.toFixed(2)}/hr`,
-        session.durationHours.toFixed(2),
-        this.formatCurrency(session.totalIncome)
-      ]);
-
-      const worksheet = XLSX.utils.aoa_to_sheet([
-        ['Reporte de Jornadas Laborales'],
-        [`Filtrado: ${filterSummary}`],
-        [],
-        ['Resumen'],
-        ['Total Horas', `${this.totalHours().toFixed(2)} hrs`],
-        ['Ganancias Totales', this.formatCurrency(this.totalIncome())],
-        [],
-        ['Fecha', 'Inicio', 'Fin', 'Tarifa', 'Horas', 'Total'],
-        ...detailRows
-      ]);
-
-      worksheet['!cols'] = [
-        { wch: 14 },
-        { wch: 10 },
-        { wch: 10 },
-        { wch: 14 },
-        { wch: 10 },
-        { wch: 12 }
-      ];
-
-      worksheet['!merges'] = [
-        { s: { r: 0, c: 0 }, e: { r: 0, c: 5 } },
-        { s: { r: 1, c: 0 }, e: { r: 1, c: 5 } }
-      ];
-      worksheet['!autofilter'] = { ref: 'A8:F8' };
+      const worksheet = buildExportSheet({
+        filterSummary: this.currentFilterSummary(),
+        totalHours: this.totalHours(),
+        totalIncome: this.totalIncome(),
+        rows: rows.map((session) => ({
+          date: this.formatDateForPdf(session.startIso),
+          start: this.formatTimeForPdf(session.startIso),
+          end: this.formatTimeForPdf(session.endIso),
+          hourlyRate: session.hourlyRate,
+          hours: session.durationHours,
+          income: session.totalIncome
+        }))
+      });
 
       XLSX.utils.book_append_sheet(workbook, worksheet, 'Reporte Jornadas');
 
       const filename = this.buildExportFilename('xlsx');
-      await this.saveExcel(workbook, filename);
-      this.setActionMessage('Excel exportado correctamente.', 3200);
+      const completed = await this.saveExcel(workbook, filename);
+      this.setActionMessage(
+        completed ? 'Excel exportado correctamente.' : 'Exportación cancelada.',
+        3200
+      );
     } catch (error) {
       console.error('No se pudo exportar el Excel', error);
       this.setActionMessage('No se pudo exportar el Excel.');
@@ -769,11 +756,11 @@ export class HistoryPage {
     return normalized || 'usuario';
   }
 
-  private async savePdf(doc: jsPDF, filename: string): Promise<void> {
+  private async savePdf(doc: jsPDF, filename: string): Promise<boolean> {
     const platform = Capacitor.getPlatform();
     if (platform === 'web') {
       doc.save(filename);
-      return;
+      return true;
     }
 
     const bytes = doc.output('arraybuffer');
@@ -785,21 +772,14 @@ export class HistoryPage {
       recursive: true
     });
 
-    const canShare = await Share.canShare();
-    if (canShare.value) {
-      await Share.share({
-        title: 'Reporte PDF',
-        text: 'Te comparto el reporte de jornadas filtradas.',
-        files: [uri]
-      });
-    }
+    return this.shareFile('Reporte PDF', uri);
   }
 
-  private async saveExcel(workbook: XLSX.WorkBook, filename: string): Promise<void> {
+  private async saveExcel(workbook: XLSX.WorkBook, filename: string): Promise<boolean> {
     const platform = Capacitor.getPlatform();
     if (platform === 'web') {
       XLSX.writeFile(workbook, filename);
-      return;
+      return true;
     }
 
     const base64Data = XLSX.write(workbook, { bookType: 'xlsx', type: 'base64' });
@@ -810,13 +790,28 @@ export class HistoryPage {
       recursive: true
     });
 
+    return this.shareFile('Reporte Excel', uri);
+  }
+
+  /** Resolves to false when the user closes the share sheet, which is not a failure. */
+  private async shareFile(title: string, uri: string): Promise<boolean> {
     const canShare = await Share.canShare();
-    if (canShare.value) {
+    if (!canShare.value) {
+      return true;
+    }
+
+    try {
       await Share.share({
-        title: 'Reporte Excel',
+        title,
         text: 'Te comparto el reporte de jornadas filtradas.',
         files: [uri]
       });
+      return true;
+    } catch (error) {
+      if (error instanceof Error && error.message === SHARE_CANCELED_MESSAGE) {
+        return false;
+      }
+      throw error;
     }
   }
 

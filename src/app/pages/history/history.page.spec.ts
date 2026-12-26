@@ -20,7 +20,26 @@ vi.mock('@ionic/angular/standalone', () => ({
   IonToolbar: class {}
 }));
 
+const native = vi.hoisted(() => ({
+  writeFile: vi.fn(),
+  canShare: vi.fn(),
+  share: vi.fn()
+}));
+
+vi.mock('@capacitor/core', () => ({ Capacitor: { getPlatform: () => 'android' } }));
+vi.mock('@capacitor/filesystem', () => ({
+  Directory: { Cache: 'CACHE' },
+  Filesystem: { writeFile: native.writeFile }
+}));
+vi.mock('@capacitor/share', () => ({
+  Share: { canShare: native.canShare, share: native.share }
+}));
+
 interface HistoryPageInternals {
+  exportPdf(): Promise<void>;
+  exportExcel(): Promise<void>;
+  exportingPdf(): boolean;
+  exportingExcel(): boolean;
   editModalError(): string | null;
   actionMessage(): string | null;
   editModalOpen(): boolean;
@@ -33,7 +52,7 @@ interface HistoryPageInternals {
   saveEdition(): Promise<void>;
 }
 
-describe('HistoryPage edit modal errors', () => {
+describe('HistoryPage', () => {
   const session: WorkSession = {
     id: 'session-1',
     workCenterId: 'center-1',
@@ -139,5 +158,47 @@ describe('HistoryPage edit modal errors', () => {
 
     page.openEditModal(session);
     expect(page.editModalError()).toBeNull();
+  });
+
+  describe.each([
+    { kind: 'PDF', run: () => page.exportPdf(), busy: () => page.exportingPdf() },
+    { kind: 'Excel', run: () => page.exportExcel(), busy: () => page.exportingExcel() }
+  ])('$kind export on a device', ({ kind, run, busy }) => {
+    let logged: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      native.writeFile.mockReset().mockResolvedValue({ uri: 'file:///cache/report' });
+      native.canShare.mockReset().mockResolvedValue({ value: true });
+      native.share.mockReset().mockResolvedValue({});
+      logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => logged.mockRestore());
+
+    it('confirms the export after sharing', async () => {
+      await run();
+
+      expect(page.actionMessage()).toBe(`${kind} exportado correctamente.`);
+    });
+
+    it('does not report an error when the user closes the share sheet', async () => {
+      native.share.mockRejectedValue(new Error('Share canceled'));
+
+      await run();
+
+      expect(page.actionMessage()).toBe('Exportación cancelada.');
+      expect(logged).not.toHaveBeenCalled();
+      expect(busy()).toBe(false);
+    });
+
+    it('still reports real sharing and writing failures', async () => {
+      native.share.mockRejectedValueOnce(new Error('Error sharing'));
+      await run();
+      expect(page.actionMessage()).toBe(`No se pudo exportar el ${kind}.`);
+
+      native.writeFile.mockRejectedValueOnce(new Error('No space left'));
+      await run();
+      expect(page.actionMessage()).toBe(`No se pudo exportar el ${kind}.`);
+    });
   });
 });
