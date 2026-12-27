@@ -1,190 +1,254 @@
-import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 
-import {
-  IonContent,
-  IonHeader,
-  IonIcon,
-  IonTitle,
-  IonToolbar
-} from '@ionic/angular/standalone';
+import { IonContent, IonIcon, IonModal } from '@ionic/angular/standalone';
 import { addIcons } from 'ionicons';
-import {
-  businessOutline,
-  createOutline,
-  locationOutline,
-  trashOutline
-} from 'ionicons/icons';
+import { addOutline, chevronForwardOutline, closeOutline } from 'ionicons/icons';
 
 import { WorkCenter } from '../../models/work-center';
 import { PreferencesService } from '../../services/preferences.service';
 import { SessionsStoreService } from '../../services/sessions-store.service';
+import { parseRate } from '../../utils/shift.util';
+
+type SheetKind = 'add' | 'edit' | 'name' | 'rate';
+
+interface SheetForm {
+  title: string;
+  label: string;
+  save: string;
+}
+
+const SHEET_FORMS: Record<SheetKind, SheetForm> = {
+  add: { title: 'Añadir centro', label: 'Nombre del centro', save: 'Añadir centro' },
+  edit: { title: 'Editar centro', label: 'Nombre del centro', save: 'Guardar nombre' },
+  name: { title: 'Tu nombre', label: 'Nombre', save: 'Guardar nombre' },
+  rate: { title: 'Tarifa habitual', label: 'Importe por hora, en $', save: 'Guardar tarifa' },
+};
+
+const TOAST_MS = 3200;
 
 @Component({
   selector: 'app-usuario-page',
-  imports: [
-    CommonModule,
-    IonContent,
-    IonHeader,
-    IonIcon,
-    IonTitle,
-    IonToolbar
-  ],
+  imports: [IonContent, IonIcon, IonModal],
   templateUrl: './usuario.page.html',
   styleUrl: './usuario.page.css',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class UsuarioPage {
   private readonly preferences = inject(PreferencesService);
   private readonly sessionsStore = inject(SessionsStoreService);
+  private toastTimeoutId: ReturnType<typeof setTimeout> | null = null;
+  /** Without the stored sessions the counts would be wrong, so they are not shown. */
+  private readonly sessionsReady = signal(false);
 
-  protected readonly userNameInput = signal('');
-  protected readonly workCenterNameInput = signal('');
-  protected readonly editWorkCenterNameInput = signal('');
   protected readonly message = signal<string | null>(null);
-  protected readonly savingUser = signal(false);
-  protected readonly addingCenter = signal(false);
-  protected readonly activatingCenterId = signal<string | null>(null);
-  protected readonly editingCenterId = signal<string | null>(null);
-  protected readonly savingCenterEdition = signal(false);
+  protected readonly pageError = signal<string | null>(null);
+  protected readonly sheetOpen = signal(false);
+  protected readonly sheet = signal<SheetKind>('add');
+  protected readonly draft = signal('');
+  protected readonly sheetError = signal<string | null>(null);
+  protected readonly busy = signal(false);
+  protected readonly editingCenterId = signal('');
   protected readonly pendingDeleteCenterId = signal<string | null>(null);
   protected readonly pendingDeleteSessionsCount = signal(0);
-  protected readonly deletingCenter = signal(false);
-  protected readonly workCenters = computed(() => this.preferences.workCenters());
-  protected readonly activeWorkCenterId = computed(() => this.preferences.activeWorkCenterId());
-  protected readonly activeWorkCenterName = computed(
-    () => this.preferences.activeWorkCenter()?.name ?? 'Sin centro activo'
+  protected readonly activatingCenterId = signal<string | null>(null);
+  protected readonly changingTheme = signal(false);
+
+  protected readonly darkMode = computed(() => this.preferences.darkMode());
+  protected readonly userName = computed(() => this.preferences.userName());
+  protected readonly usualRate = computed(
+    () => `$${this.preferences.defaultHourlyRate().toFixed(2)} por hora`,
   );
-  protected readonly hasWorkCenters = computed(() => this.workCenters().length > 0);
+  protected readonly centers = computed(() => {
+    const activeId = this.preferences.activeWorkCenterId();
+    const ready = this.sessionsReady();
+
+    return this.preferences.workCenters().map((center) => {
+      const active = center.id === activeId;
+      const count = ready ? this.countLabel(this.sessionsStore.countByWorkCenterId(center.id)) : '';
+      return { center, active, info: [active ? 'Activo' : '', count].filter(Boolean).join(' · ') };
+    });
+  });
+
+  protected readonly form = computed(() => SHEET_FORMS[this.sheet()]);
+  private readonly duplicatedName = computed(() => {
+    const kind = this.sheet();
+    if (kind !== 'add' && kind !== 'edit') {
+      return false;
+    }
+
+    const name = this.normalizeName(this.draft());
+    return this.preferences
+      .workCenters()
+      .some(
+        (center) =>
+          !(kind === 'edit' && center.id === this.editingCenterId()) &&
+          this.normalizeName(center.name) === name,
+      );
+  });
+  private readonly invalidRate = computed(
+    () => this.sheet() === 'rate' && parseRate(this.draft()) === null,
+  );
+  protected readonly draftInvalid = computed(() => {
+    // The user name is optional.
+    if (this.sheet() === 'name') {
+      return false;
+    }
+
+    return !this.draft().trim() || this.duplicatedName() || this.invalidRate();
+  });
+  protected readonly hint = computed(() => {
+    if (this.duplicatedName()) {
+      return { text: 'Ya tienes un centro con ese nombre.', error: true };
+    }
+
+    if (this.sheet() !== 'rate') {
+      return { text: '', error: false };
+    }
+
+    return this.draft().trim() && this.invalidRate()
+      ? { text: 'Escribe un número, por ejemplo 20.00', error: true }
+      : { text: 'Se propone en cada jornada nueva. Las ya guardadas no cambian.', error: false };
+  });
+  protected readonly confirmingDelete = computed(() => this.pendingDeleteCenterId() !== null);
+  protected readonly deleteQuestion = computed(() => {
+    const center = this.preferences
+      .workCenters()
+      .find((item) => item.id === this.pendingDeleteCenterId());
+    if (!center) {
+      return '';
+    }
+
+    const count = this.pendingDeleteSessionsCount();
+    const sessions = count === 0 ? '' : count === 1 ? ' y su jornada' : ` y sus ${count} jornadas`;
+    return `¿Eliminar ${center.name}${sessions}? No se puede deshacer.`;
+  });
 
   constructor() {
     addIcons({
-      'business-outline': businessOutline,
-      'create-outline': createOutline,
-      'location-outline': locationOutline,
-      'trash-outline': trashOutline
+      'add-outline': addOutline,
+      'chevron-forward-outline': chevronForwardOutline,
+      'close-outline': closeOutline,
     });
 
+    inject(DestroyRef).onDestroy(() => this.clearToastTimeout());
     void this.initialize();
   }
 
-  protected onUserNameInput(event: Event): void {
-    const target = event.target;
-    if (!(target instanceof HTMLInputElement)) {
-      return;
-    }
-    this.userNameInput.set(target.value);
+  ionViewWillEnter(): void {
+    void this.initialize();
   }
 
-  protected onWorkCenterNameInput(event: Event): void {
-    const target = event.target;
-    if (!(target instanceof HTMLInputElement)) {
-      return;
-    }
+  /** Blocks backdrop, gesture and back button dismissal while a write is in progress. */
+  protected readonly canDismissSheet = async (): Promise<boolean> => !this.busy();
 
-    this.workCenterNameInput.set(target.value);
-  }
-
-  protected onEditWorkCenterNameInput(event: Event): void {
-    const target = event.target;
-    if (!(target instanceof HTMLInputElement)) {
+  protected async openSheet(kind: SheetKind, center?: WorkCenter): Promise<void> {
+    try {
+      // Editing values that were never read could overwrite the stored ones.
+      await this.preferences.ensureLoaded();
+    } catch (error) {
+      this.pageError.set(this.errorText(error, 'No se pudieron cargar los datos.'));
       return;
     }
 
-    this.editWorkCenterNameInput.set(target.value);
+    const drafts: Record<SheetKind, () => string> = {
+      add: () => '',
+      edit: () => center?.name ?? '',
+      name: () => this.preferences.userName(),
+      rate: () => this.preferences.defaultHourlyRate().toFixed(2),
+    };
+
+    this.sheet.set(kind);
+    this.editingCenterId.set(center?.id ?? '');
+    this.draft.set(drafts[kind]());
+    this.sheetError.set(null);
+    this.cancelDelete();
+    this.sheetOpen.set(true);
   }
 
-  protected async saveUserName(): Promise<void> {
-    this.savingUser.set(true);
-    const normalizedName = this.userNameInput().trim();
+  protected closeSheet(): void {
+    if (this.busy()) {
+      return;
+    }
+
+    this.sheetOpen.set(false);
+    this.sheetError.set(null);
+    this.cancelDelete();
+  }
+
+  protected onDraftInput(event: Event): void {
+    if (event.target instanceof HTMLInputElement) {
+      this.draft.set(event.target.value);
+      this.sheetError.set(null);
+    }
+  }
+
+  protected async saveSheet(event?: Event): Promise<void> {
+    event?.preventDefault();
+    if (this.busy() || this.draftInvalid()) {
+      return;
+    }
+
+    const kind = this.sheet();
+    const value = this.draft().trim();
+    this.busy.set(true);
+    this.sheetError.set(null);
 
     try {
-      await this.preferences.update({
-        userName: normalizedName
-      });
+      let done: string;
+      if (kind === 'add') {
+        await this.preferences.addWorkCenter(value);
+        done = 'Centro añadido';
+      } else if (kind === 'edit') {
+        await this.preferences.updateWorkCenter(this.editingCenterId(), value);
+        done = 'Nombre guardado';
+      } else if (kind === 'name') {
+        await this.preferences.update({ userName: value });
+        done = 'Nombre guardado';
+      } else {
+        await this.preferences.update({ defaultHourlyRate: parseRate(value) ?? undefined });
+        done = 'Tarifa guardada';
+      }
 
-      this.userNameInput.set(normalizedName);
-      this.message.set('Nombre de usuario actualizado.');
+      this.busy.set(false);
+      this.closeSheet();
+      this.showMessage(done);
     } catch (error) {
-      const fallback = error instanceof Error ? error.message : 'No se pudo actualizar el nombre.';
-      this.message.set(fallback);
+      this.sheetError.set(this.errorText(error, 'No se pudieron guardar los cambios.'));
     } finally {
-      this.savingUser.set(false);
+      this.busy.set(false);
     }
   }
 
-  protected async addWorkCenter(): Promise<void> {
-    const rawName = this.workCenterNameInput().trim();
-    if (!rawName) {
-      this.message.set('Escribe un nombre para el centro de trabajo.');
-      return;
-    }
-
-    this.addingCenter.set(true);
-
-    try {
-      const center = await this.preferences.addWorkCenter(rawName);
-      this.workCenterNameInput.set('');
-      this.message.set(`Centro "${center.name}" agregado.`);
-    } catch (error) {
-      const fallback = error instanceof Error ? error.message : 'No se pudo agregar el centro.';
-      this.message.set(fallback);
-    } finally {
-      this.addingCenter.set(false);
-    }
-  }
-
-  protected startEditWorkCenter(center: WorkCenter): void {
-    this.pendingDeleteCenterId.set(null);
-    this.pendingDeleteSessionsCount.set(0);
-    this.editingCenterId.set(center.id);
-    this.editWorkCenterNameInput.set(center.name);
-  }
-
-  protected cancelEditWorkCenter(): void {
-    this.editingCenterId.set(null);
-    this.editWorkCenterNameInput.set('');
-  }
-
-  protected async saveWorkCenterEdition(): Promise<void> {
+  protected async askDelete(): Promise<void> {
     const centerId = this.editingCenterId();
-    if (!centerId) {
+    if (!centerId || this.busy()) {
       return;
     }
 
-    this.savingCenterEdition.set(true);
-
-    try {
-      const updatedCenter = await this.preferences.updateWorkCenter(centerId, this.editWorkCenterNameInput());
-      this.cancelEditWorkCenter();
-      this.message.set(`Centro "${updatedCenter.name}" actualizado.`);
-    } catch (error) {
-      const fallback = error instanceof Error ? error.message : 'No se pudo editar el centro.';
-      this.message.set(fallback);
-    } finally {
-      this.savingCenterEdition.set(false);
-    }
-  }
-
-  protected async askDeleteWorkCenter(center: WorkCenter): Promise<void> {
-    this.cancelEditWorkCenter();
+    this.sheetError.set(null);
 
     try {
       await this.sessionsStore.ensureLoaded();
     } catch (error) {
       // Without the stored sessions the warning would show a wrong count, so do not offer deletion.
-      const fallback = error instanceof Error ? error.message : 'No se pudo cargar el historial.';
-      this.message.set(fallback);
-      this.cancelDeleteWorkCenter(true);
+      this.sheetError.set(this.errorText(error, 'No se pudo cargar el historial.'));
       return;
     }
 
-    this.pendingDeleteCenterId.set(center.id);
-    this.pendingDeleteSessionsCount.set(this.sessionsStore.countByWorkCenterId(center.id));
+    this.sessionsReady.set(true);
+    this.pendingDeleteSessionsCount.set(this.sessionsStore.countByWorkCenterId(centerId));
+    this.pendingDeleteCenterId.set(centerId);
   }
 
-  protected cancelDeleteWorkCenter(force = false): void {
-    if (!force && this.deletingCenter()) {
+  protected cancelDelete(): void {
+    if (this.busy()) {
       return;
     }
 
@@ -192,93 +256,108 @@ export class UsuarioPage {
     this.pendingDeleteSessionsCount.set(0);
   }
 
-  protected async confirmDeleteWorkCenter(): Promise<void> {
+  protected async confirmDelete(): Promise<void> {
     const centerId = this.pendingDeleteCenterId();
-    if (!centerId) {
+    if (!centerId || this.busy()) {
       return;
     }
 
-    const currentCenters = this.preferences.workCenters();
-    const exists = currentCenters.some((center) => center.id === centerId);
-    if (!exists) {
-      this.message.set('No se encontró el centro a eliminar.');
-      this.cancelDeleteWorkCenter(true);
+    if (!this.preferences.workCenters().some((center) => center.id === centerId)) {
+      this.sheetError.set('No se encontró el centro a eliminar.');
       return;
     }
 
-    this.deletingCenter.set(true);
+    this.busy.set(true);
+    this.sheetError.set(null);
     let removedSessionsCount = 0;
 
     try {
       removedSessionsCount = await this.sessionsStore.removeByWorkCenterId(centerId);
-      const deletedCenter = await this.preferences.removeWorkCenter(centerId);
-      this.cancelDeleteWorkCenter(true);
-
-      if (removedSessionsCount > 0) {
-        this.message.set(
-          `Centro "${deletedCenter.name}" eliminado junto con ${this.sessionsCountLabel(removedSessionsCount)} del historial.`
-        );
-        return;
-      }
-
-      this.message.set(`Centro "${deletedCenter.name}" eliminado.`);
+      await this.preferences.removeWorkCenter(centerId);
+      this.busy.set(false);
+      this.closeSheet();
+      this.showMessage('Centro eliminado');
     } catch (error) {
-      const fallback = error instanceof Error ? error.message : 'No se pudo eliminar el centro.';
-      this.message.set(
+      this.sheetError.set(
         removedSessionsCount > 0
-          ? `Historial del centro eliminado (${this.sessionsCountLabel(removedSessionsCount)}), pero no se pudo eliminar el centro. Inténtalo de nuevo.`
-          : fallback
+          ? `Historial del centro eliminado (${removedSessionsCount === 1 ? '1 sesión' : `${removedSessionsCount} sesiones`}), pero no se pudo eliminar el centro. Inténtalo de nuevo.`
+          : this.errorText(error, 'No se pudo eliminar el centro.'),
       );
       this.pendingDeleteSessionsCount.set(this.sessionsStore.countByWorkCenterId(centerId));
     } finally {
-      this.deletingCenter.set(false);
+      this.busy.set(false);
     }
   }
 
-  protected async setActiveWorkCenter(centerId: string): Promise<void> {
-    if (this.activeWorkCenterId() === centerId) {
+  protected async activateCenter(center: WorkCenter): Promise<void> {
+    if (this.preferences.activeWorkCenterId() === center.id || this.activatingCenterId()) {
       return;
     }
 
-    this.activatingCenterId.set(centerId);
+    this.activatingCenterId.set(center.id);
+    this.pageError.set(null);
 
     try {
-      await this.preferences.setActiveWorkCenter(centerId);
-      const center = this.preferences.workCenters().find((item) => item.id === centerId);
-      this.message.set(center ? `Centro activo: ${center.name}.` : 'Centro activo actualizado.');
+      await this.preferences.setActiveWorkCenter(center.id);
+      this.showMessage(`Centro activo: ${center.name}`);
     } catch (error) {
-      const fallback = error instanceof Error ? error.message : 'No se pudo activar el centro.';
-      this.message.set(fallback);
+      this.pageError.set(this.errorText(error, 'No se pudo activar el centro.'));
     } finally {
       this.activatingCenterId.set(null);
     }
   }
 
-  protected isCenterActive(centerId: string): boolean {
-    return this.activeWorkCenterId() === centerId;
+  protected async toggleTheme(): Promise<void> {
+    if (this.changingTheme()) {
+      return;
+    }
+
+    this.changingTheme.set(true);
+    this.pageError.set(null);
+
+    try {
+      await this.preferences.setDarkMode(!this.darkMode());
+    } catch (error) {
+      console.error('No se pudo cambiar el tema', error);
+      this.pageError.set(this.errorText(error, 'No se pudo cambiar el tema.'));
+    } finally {
+      this.changingTheme.set(false);
+    }
   }
 
-  protected isEditingCenter(centerId: string): boolean {
-    return this.editingCenterId() === centerId;
+  private countLabel(count: number): string {
+    return count === 1 ? '1 jornada' : `${count} jornadas`;
   }
 
-  protected isDeletePendingCenter(centerId: string): boolean {
-    return this.pendingDeleteCenterId() === centerId;
+  private normalizeName(name: string): string {
+    return name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('es-ES');
   }
 
-  protected sessionsCountLabel(count: number): string {
-    return count === 1 ? '1 sesión' : `${count} sesiones`;
+  private errorText(error: unknown, fallback: string): string {
+    return error instanceof Error ? error.message : fallback;
+  }
+
+  private showMessage(message: string): void {
+    this.clearToastTimeout();
+    this.message.set(message);
+    this.toastTimeoutId = setTimeout(() => this.message.set(null), TOAST_MS);
+  }
+
+  private clearToastTimeout(): void {
+    if (this.toastTimeoutId !== null) {
+      clearTimeout(this.toastTimeoutId);
+      this.toastTimeoutId = null;
+    }
   }
 
   private async initialize(): Promise<void> {
     try {
-      await Promise.all([this.preferences.ensureLoaded(), this.sessionsStore.ensureLoaded()]);
+      await this.preferences.ensureLoaded();
+      await this.sessionsStore.ensureLoaded();
+      this.sessionsReady.set(true);
+      this.pageError.set(null);
     } catch (error) {
-      const fallback = error instanceof Error ? error.message : 'No se pudieron cargar los datos.';
-      this.message.set(fallback);
-      return;
+      this.pageError.set(this.errorText(error, 'No se pudieron cargar los datos.'));
     }
-
-    this.userNameInput.set(this.preferences.userName());
   }
 }
