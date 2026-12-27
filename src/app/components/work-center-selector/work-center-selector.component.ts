@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 
 import { WorkCenter } from '../../models/work-center';
+import { BackButtonEvent, OVERLAY_BACK_PRIORITY } from '../../utils/back-button-event';
 
 let nextSelectorId = 0;
 
@@ -11,7 +12,7 @@ let nextSelectorId = 0;
   templateUrl: './work-center-selector.component.html',
   styleUrl: './work-center-selector.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '[class.compact]': 'compact()' }
+  host: { '[class.compact]': 'compact()', '(document:ionBackButton)': 'onBackButton($event)' }
 })
 export class WorkCenterSelectorComponent {
   readonly label = input('Centro activo');
@@ -42,6 +43,12 @@ export class WorkCenterSelectorComponent {
 
   protected close(): void {
     this.isOpen.set(false);
+  }
+
+  protected onBackButton(event: Event): void {
+    if (this.isOpen()) {
+      (event as BackButtonEvent).detail.register(OVERLAY_BACK_PRIORITY, () => this.close());
+    }
   }
 
   protected onOverlayKeydown(event: KeyboardEvent): void {

@@ -21,6 +21,7 @@ import {
 } from 'ionicons/icons';
 import { filter, map } from 'rxjs';
 
+import { BackButtonService } from './services/back-button.service';
 import { PreferencesService } from './services/preferences.service';
 
 function isSettingsUrl(url: string): boolean {
@@ -65,6 +66,12 @@ export class App {
       'moon-outline': moonOutline,
       'sunny-outline': sunnyOutline
     });
+
+    inject(BackButtonService)
+      .start()
+      .catch((error: unknown) => {
+        console.error('No se pudo configurar el botón Atrás', error);
+      });
 
     // Pages retry the load and show the error in their own message area.
     this.preferences.ensureLoaded().catch((error: unknown) => {

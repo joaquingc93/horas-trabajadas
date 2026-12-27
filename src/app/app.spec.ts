@@ -4,6 +4,7 @@ import { Router, provideRouter } from '@angular/router';
 
 import { App } from './app';
 import { routes } from './app.routes';
+import { BackButtonService } from './services/back-button.service';
 import { PreferencesService } from './services/preferences.service';
 
 // The Ionic standalone bundle cannot be resolved by the test runner.
@@ -38,6 +39,7 @@ describe('App theme toggle', () => {
           { path: 'settings', component: BlankPage },
           { path: 'usuario', redirectTo: 'settings' }
         ]),
+        { provide: BackButtonService, useValue: { start: async () => undefined } },
         {
           provide: PreferencesService,
           useValue: { darkMode: signal(false), ensureLoaded: async () => undefined }

@@ -53,4 +53,24 @@ describe('WorkCenterSelectorComponent', () => {
     expect(emittedCenters).toEqual(['south']);
     expect(fixture.nativeElement.querySelector('.selector-sheet')).toBeNull();
   });
+
+  it('closes the open sheet with the Android Back button', () => {
+    const handlers: (() => void)[] = [];
+    const pressBack = (): boolean =>
+      document.dispatchEvent(
+        new CustomEvent('ionBackButton', {
+          detail: { register: (_priority: number, handler: () => void) => handlers.push(handler) }
+        })
+      );
+
+    pressBack();
+    expect(handlers).toHaveLength(0);
+
+    (fixture.nativeElement.querySelector('.selector-trigger') as HTMLButtonElement).click();
+    pressBack();
+    handlers[0]();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.selector-sheet')).toBeNull();
+  });
 });
