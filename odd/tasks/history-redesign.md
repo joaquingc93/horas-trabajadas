@@ -20,7 +20,8 @@
 - [x] Unit tests: 126/126 (17 files)
 - [x] Production build: exit 0, budget warnings only
 - [x] Browser (headless Chrome, 384x832, light and dark): filters, date sheet, edit, failed delete and retry, PDF and Excel, center switch, no JS errors
-- [ ] Phone: status bar, back button, keyboard over the rate field, native share
+- [x] Phone (Galaxy A54, dark): status bar clear, rate field and save button visible above the keyboard, PDF and Excel share sheets open and cancel, stored data unchanged
+- [ ] Phone, Back button: leaves the app instead of closing the open sheet. The project has no `@capacitor/app`, so Ionic never receives the event. Not caused by this redesign; it needs a new dependency, so the user decides.
 
 ## Next step
-Install on the phone when the user approves, then decide on push and pull request.
+User decides on the Back button fix, then on push and pull request.
