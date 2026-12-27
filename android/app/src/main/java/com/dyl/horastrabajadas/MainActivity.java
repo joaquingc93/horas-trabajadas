@@ -1,4 +1,4 @@
-package com.example.horastrabajadas;
+package com.dyl.horastrabajadas;
 
 import com.getcapacitor.BridgeActivity;
 

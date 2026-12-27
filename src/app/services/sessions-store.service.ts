@@ -1,6 +1,7 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 
 import { WorkSession } from '../models/work-session';
+import { writeToStorage } from '../utils/storage-write.util';
 import { SessionStorageService } from './session-storage.service';
 
 @Injectable({ providedIn: 'root' })
@@ -9,27 +10,29 @@ export class SessionsStoreService {
   private readonly sessionsSignal = signal<WorkSession[]>([]);
   private readonly loadingSignal = signal<boolean>(false);
   private ready = false;
+  private loadPromise: Promise<void> | null = null;
+  private lastMutation: Promise<unknown> = Promise.resolve();
 
   readonly sessions = computed(() => this.sessionsSignal());
   readonly hasSessions = computed(() => this.sessionsSignal().length > 0);
   readonly loading = computed(() => this.loadingSignal());
 
-  async ensureLoaded(): Promise<void> {
+  /**
+   * Loads the stored sessions once. When the read fails the store stays not ready and rejects,
+   * so no mutation can overwrite the stored data with an empty list; a later call retries.
+   */
+  ensureLoaded(): Promise<void> {
     if (this.ready) {
-      return;
+      return Promise.resolve();
     }
-    this.loadingSignal.set(true);
-    try {
-      const stored = await this.storage.readAll();
-      this.sessionsSignal.set(stored);
-      this.ready = true;
-    } catch (error) {
-      console.error('No se pudo cargar el historial', error);
-      this.sessionsSignal.set([]);
-      this.ready = true;
-    } finally {
-      this.loadingSignal.set(false);
+
+    if (this.loadPromise === null) {
+      this.loadPromise = this.load().finally(() => {
+        this.loadPromise = null;
+      });
     }
+
+    return this.loadPromise;
   }
 
   async add(
@@ -58,10 +61,10 @@ export class SessionsStoreService {
       totalIncome,
       createdAtIso: new Date().toISOString()
     };
-    const updated = [newSession, ...this.sessionsSignal()];
-    this.sessionsSignal.set(updated);
-    await this.storage.saveAll(updated);
-    return newSession;
+    return this.runExclusive(async () => {
+      await this.persist([newSession, ...this.sessionsSignal()]);
+      return newSession;
+    });
   }
 
   async update(id: string, startIso: string, endIso: string, hourlyRate: number): Promise<WorkSession> {
@@ -76,41 +79,96 @@ export class SessionsStoreService {
     const durationHours = this.calculateDuration(startIso, endIso);
     const totalIncome = this.calculateTotalIncome(durationHours, normalizedRate);
 
-    const existing = this.sessionsSignal();
-    const index = existing.findIndex((session) => session.id === id);
-    if (index < 0) {
-      throw new Error('No se encontró la sesión a editar.');
-    }
+    return this.runExclusive(async () => {
+      const existing = this.sessionsSignal();
+      const index = existing.findIndex((session) => session.id === id);
+      if (index < 0) {
+        throw new Error('No se encontró la sesión a editar.');
+      }
 
-    const current = existing[index];
-    const nextSession: WorkSession = {
-      ...current,
-      startIso,
-      endIso,
-      durationHours,
-      hourlyRate: normalizedRate,
-      totalIncome
-    };
+      const nextSession: WorkSession = {
+        ...existing[index],
+        startIso,
+        endIso,
+        durationHours,
+        hourlyRate: normalizedRate,
+        totalIncome
+      };
 
-    const updated = [...existing];
-    updated[index] = nextSession;
-    this.sessionsSignal.set(updated);
-    await this.storage.saveAll(updated);
+      const updated = [...existing];
+      updated[index] = nextSession;
+      await this.persist(updated);
 
-    return nextSession;
+      return nextSession;
+    });
   }
 
   async remove(id: string): Promise<void> {
     await this.ensureLoaded();
-    const updated = this.sessionsSignal().filter((session) => session.id !== id);
-    this.sessionsSignal.set(updated);
-    await this.storage.saveAll(updated);
+    await this.runExclusive(() =>
+      this.persist(this.sessionsSignal().filter((session) => session.id !== id))
+    );
+  }
+
+  countByWorkCenterId(workCenterId: string): number {
+    const normalizedId = workCenterId.trim();
+    if (!normalizedId) {
+      return 0;
+    }
+
+    return this.sessionsSignal().filter((session) => session.workCenterId === normalizedId).length;
+  }
+
+  async removeByWorkCenterId(workCenterId: string): Promise<number> {
+    await this.ensureLoaded();
+
+    const normalizedId = this.sanitizeWorkCenterId(workCenterId);
+    return this.runExclusive(async () => {
+      const existing = this.sessionsSignal();
+      const updated = existing.filter((session) => session.workCenterId !== normalizedId);
+      const removedCount = existing.length - updated.length;
+
+      if (removedCount > 0) {
+        await this.persist(updated);
+      }
+
+      return removedCount;
+    });
   }
 
   async clear(): Promise<void> {
     await this.ensureLoaded();
-    this.sessionsSignal.set([]);
-    await this.storage.clear();
+    await this.runExclusive(async () => {
+      await writeToStorage(() => this.storage.clear());
+      this.sessionsSignal.set([]);
+    });
+  }
+
+  /** Saves first, so the list never shows a change that is not stored. */
+  private async persist(sessions: WorkSession[]): Promise<void> {
+    await writeToStorage(() => this.storage.saveAll(sessions));
+    this.sessionsSignal.set(sessions);
+  }
+
+  /** Runs mutations one at a time, so each one starts from the result of the previous one. */
+  private runExclusive<T>(mutation: () => Promise<T>): Promise<T> {
+    const result = this.lastMutation.then(mutation);
+    this.lastMutation = result.catch(() => undefined);
+    return result;
+  }
+
+  private async load(): Promise<void> {
+    this.loadingSignal.set(true);
+    try {
+      const stored = await this.storage.readAll();
+      this.sessionsSignal.set(stored);
+      this.ready = true;
+    } catch (error) {
+      console.error('No se pudo cargar el historial', error);
+      throw new Error('No se pudo cargar el historial. Cierra y vuelve a abrir la app e inténtalo de nuevo.');
+    } finally {
+      this.loadingSignal.set(false);
+    }
   }
 
   private validateDateRange(startIso: string, endIso: string): void {

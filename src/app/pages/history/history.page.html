@@ -6,10 +6,77 @@
 
 <section class="history-fixed-zone">
   <section class="active-center-card" aria-label="Centro de trabajo activo">
-    <p>Centro activo</p>
-    <strong>{{ activeWorkCenterName() }}</strong>
+    <div class="active-center-icon" aria-hidden="true">
+      <ion-icon name="business-outline"></ion-icon>
+    </div>
+    @if (hasMultipleWorkCenters()) {
+    <app-work-center-selector
+      class="active-center-copy active-center-selector"
+      [selectedCenterId]="activeWorkCenterId()"
+      [selectedCenterName]="activeWorkCenterName()"
+      [workCenters]="workCenters()"
+      [missing]="!activeWorkCenterId()"
+      (selectionChange)="onWorkCenterSelectionChange($event)"
+    />
+    } @else {
+    <div class="active-center-copy">
+      <p>Centro activo</p>
+      <strong>{{ activeWorkCenterName() }}</strong>
+    </div>
+    }
   </section>
 
+  <section class="filters-copy" aria-label="Indicacion de filtrado">
+    <p>Filtre el historial de jornadas</p>
+  </section>
+
+  <section class="filter-mode-card" aria-label="Modo de filtrado">
+    <div class="filter-mode-toggle" role="tablist" aria-label="Opciones de filtrado de jornadas">
+      <button
+        type="button"
+        class="filter-mode-button"
+        [class.filter-mode-button-active]="isFilterModeSelected('range')"
+        [attr.aria-selected]="isFilterModeSelected('range')"
+        (click)="setFilterMode('range')"
+      >
+        Rango de fechas
+      </button>
+      <button
+        type="button"
+        class="filter-mode-button"
+        [class.filter-mode-button-active]="isFilterModeSelected('specific-dates')"
+        [attr.aria-selected]="isFilterModeSelected('specific-dates')"
+        (click)="setFilterMode('specific-dates')"
+      >
+        Fechas específicas
+      </button>
+    </div>
+
+    @if (isFilterModeSelected('specific-dates')) {
+    <div class="specific-date-filter-panel">
+      <div class="specific-date-filter-header">
+        <div class="specific-date-filter-copy">
+          <span class="specific-date-eyebrow">Filtro puntual</span>
+          <p>Elige días trabajados concretos para mostrar.</p>
+        </div>
+        <div class="specific-date-filter-actions">
+          @if (hasSelectedSpecificDates()) {
+          <span class="specific-date-count" aria-live="polite">{{ selectedSpecificDates().length }} fechas</span>
+          }
+          <button type="button" class="specific-date-add-button" (click)="openSpecificDateModal()">Elegir fechas</button>
+        </div>
+      </div>
+
+      @if (hasSelectedSpecificDates()) {
+      <div class="specific-date-filter-footer">
+        <button type="button" class="specific-date-clear-button" (click)="clearSpecificDates()">Limpiar selección</button>
+      </div>
+      }
+    </div>
+    }
+  </section>
+
+  @if (isFilterModeSelected('range')) {
   <section class="filters-grid">
     <div class="filter-field">
       <label for="history-filter-from">Desde</label>
@@ -18,7 +85,7 @@
           id="history-filter-from"
           type="button"
           class="filter-picker-button"
-          aria-label="Abrir filtro desde fecha y hora"
+          aria-label="Abrir filtro desde fecha"
           (click)="openFilterModal('from')"
         >
           <span class="filter-picker-value">{{ filterButtonLabel('from') }}</span>
@@ -34,7 +101,7 @@
           id="history-filter-to"
           type="button"
           class="filter-picker-button"
-          aria-label="Abrir filtro hasta fecha y hora"
+          aria-label="Abrir filtro hasta fecha"
           (click)="openFilterModal('to')"
         >
           <span class="filter-picker-value">{{ filterButtonLabel('to') }}</span>
@@ -43,6 +110,7 @@
       </div>
     </div>
   </section>
+  }
 
   <section class="summary-grid">
     <article class="summary-card">
@@ -90,6 +158,34 @@
   [scrollY]="true"
 >
   <main class="history-shell">
+      <section class="history-sort-card" aria-label="Orden de jornadas">
+        <div class="history-sort-copy">
+          <p>Ordenar jornadas</p>
+          <span>{{ isSortDirectionSelected('desc') ? 'Más recientes primero' : 'Más antiguas primero' }}</span>
+        </div>
+
+        <div class="history-sort-toggle" role="tablist" aria-label="Opciones de orden del historial">
+          <button
+            type="button"
+            class="history-sort-button"
+            [class.history-sort-button-active]="isSortDirectionSelected('desc')"
+            [attr.aria-selected]="isSortDirectionSelected('desc')"
+            (click)="setSortDirection('desc')"
+          >
+            Descendente
+          </button>
+          <button
+            type="button"
+            class="history-sort-button"
+            [class.history-sort-button-active]="isSortDirectionSelected('asc')"
+            [attr.aria-selected]="isSortDirectionSelected('asc')"
+            (click)="setSortDirection('asc')"
+          >
+            Ascendente
+          </button>
+        </div>
+      </section>
+
       @if (hasSessions()) {
       <section class="sessions-list">
         @for (session of filteredSessions(); track trackById($index, session)) {
@@ -97,36 +193,36 @@
           <div class="session-date-col">
             <strong>{{ formatDateLabel(session.startIso) }}</strong>
             <span>{{ formatWeekDay(session.startIso) }}</span>
+            <span class="session-year">{{ formatYear(session.startIso) }}</span>
           </div>
 
           <div class="session-main-col">
-            <p>{{ formatTimeRange(session) }}</p>
-            <span>{{ formatCurrency(session.hourlyRate) }}/hr</span>
+            <p class="session-time-row">{{ formatTimeRange(session) }}</p>
+            <div class="session-metrics-row">
+              <span class="session-metric session-metric-hours">{{ formatHours(session.durationHours) }}</span>
+              <span class="session-metric session-metric-income">{{ formatCurrency(session.totalIncome) }}</span>
+            </div>
+            <span class="session-rate-row">{{ formatCurrency(session.hourlyRate) }}/hr</span>
           </div>
 
-          <div class="session-side-col">
-            <strong>{{ formatHours(session.durationHours) }}</strong>
-            <span>{{ formatCurrency(session.totalIncome) }}</span>
-
-            <div class="session-actions-col">
-              <button
-                type="button"
-                class="edit-button"
-                (click)="openEditModal(session)"
-                aria-label="Editar sesión"
-              >
-                <ion-icon name="create-outline" aria-hidden="true"></ion-icon>
-              </button>
-              <button
-                type="button"
-                class="delete-button"
-                [disabled]="deletingId() === session.id"
-                (click)="openDeleteModal(session)"
-                aria-label="Eliminar sesión"
-              >
-                <ion-icon name="trash-outline" aria-hidden="true"></ion-icon>
-              </button>
-            </div>
+          <div class="session-actions-col">
+            <button
+              type="button"
+              class="edit-button"
+              (click)="openEditModal(session)"
+              aria-label="Editar sesión"
+            >
+              <ion-icon name="create-outline" aria-hidden="true"></ion-icon>
+            </button>
+            <button
+              type="button"
+              class="delete-button"
+              [disabled]="deletingId() === session.id"
+              (click)="openDeleteModal(session)"
+              aria-label="Eliminar sesión"
+            >
+              <ion-icon name="trash-outline" aria-hidden="true"></ion-icon>
+            </button>
           </div>
         </article>
         }
@@ -134,7 +230,7 @@
       } @else {
       <section class="empty-state">
         <ion-icon name="list-outline" aria-hidden="true"></ion-icon>
-        <p>No hay registros en el rango seleccionado.</p>
+        <p>{{ emptyStateMessage() }}</p>
       </section>
       }
   </main>
@@ -152,19 +248,39 @@
     <ion-content>
       <form class="edit-form" [formGroup]="editForm">
         <div class="edit-field">
-          <label for="edit-start">Fecha y hora de inicio</label>
-          <input id="edit-start" formControlName="start" type="datetime-local" />
+          <label for="history-edit-start-button">Fecha y hora de inicio</label>
+          <button
+            id="history-edit-start-button"
+            type="button"
+            class="edit-picker-button"
+            (click)="openEditDateModal('start')"
+          >
+            <span>{{ editDateButtonLabel('start') }}</span>
+            <ion-icon name="calendar-outline" aria-hidden="true"></ion-icon>
+          </button>
         </div>
 
         <div class="edit-field">
-          <label for="edit-end">Fecha y hora de fin</label>
-          <input id="edit-end" formControlName="end" type="datetime-local" />
+          <label for="history-edit-end-button">Fecha y hora de fin</label>
+          <button
+            id="history-edit-end-button"
+            type="button"
+            class="edit-picker-button"
+            (click)="openEditDateModal('end')"
+          >
+            <span>{{ editDateButtonLabel('end') }}</span>
+            <ion-icon name="calendar-outline" aria-hidden="true"></ion-icon>
+          </button>
         </div>
 
         <div class="edit-field">
           <label for="edit-rate">Tarifa por hora</label>
           <input id="edit-rate" formControlName="hourlyRate" type="number" min="0" step="0.01" />
         </div>
+
+        @if (editModalError()) {
+        <p class="edit-error" role="alert">{{ editModalError() }}</p>
+        }
 
         <div class="edit-actions">
           <button type="button" class="edit-cancel" (click)="closeEditModal()">Cancelar</button>
@@ -173,6 +289,106 @@
           </button>
         </div>
       </form>
+    </ion-content>
+  </ng-template>
+</ion-modal>
+
+<ion-modal
+  cssClass="entry-datetime-modal"
+  [isOpen]="editStartModalOpen()"
+  [keepContentsMounted]="true"
+  (didDismiss)="closeEditDateModal('start')"
+>
+  <ng-template>
+    <ion-header class="picker-header">
+      <ion-toolbar>
+        <ion-title>Inicio de jornada</ion-title>
+      </ion-toolbar>
+    </ion-header>
+
+    <ion-content>
+      <ion-datetime
+        id="history-edit-start-datetime"
+        presentation="date-time"
+        locale="es-ES"
+        hourCycle="h23"
+        [showDefaultTimeLabel]="false"
+        [value]="editStartDraft()"
+        (ionChange)="onEditDateSelection('start', $event.detail.value)"
+      >
+        <span slot="time-label" class="picker-time-slot">Hora entrada</span>
+      </ion-datetime>
+
+      <div class="picker-actions">
+        <button type="button" class="picker-cancel" (click)="closeEditDateModal('start')">Cancelar</button>
+        <button type="button" class="picker-apply" (click)="applyEditDateSelection('start')">Aplicar</button>
+      </div>
+    </ion-content>
+  </ng-template>
+</ion-modal>
+
+<ion-modal
+  cssClass="entry-datetime-modal"
+  [isOpen]="editEndModalOpen()"
+  [keepContentsMounted]="true"
+  (didDismiss)="closeEditDateModal('end')"
+>
+  <ng-template>
+    <ion-header class="picker-header">
+      <ion-toolbar>
+        <ion-title>Fin de jornada</ion-title>
+      </ion-toolbar>
+    </ion-header>
+
+    <ion-content>
+      <ion-datetime
+        id="history-edit-end-datetime"
+        presentation="date-time"
+        locale="es-ES"
+        hourCycle="h23"
+        [showDefaultTimeLabel]="false"
+        [value]="editEndDraft()"
+        (ionChange)="onEditDateSelection('end', $event.detail.value)"
+      >
+        <span slot="time-label" class="picker-time-slot">Hora salida</span>
+      </ion-datetime>
+
+      <div class="picker-actions">
+        <button type="button" class="picker-cancel" (click)="closeEditDateModal('end')">Cancelar</button>
+        <button type="button" class="picker-apply" (click)="applyEditDateSelection('end')">Aplicar</button>
+      </div>
+    </ion-content>
+  </ng-template>
+</ion-modal>
+
+<ion-modal cssClass="history-filter-modal" [isOpen]="specificDateModalOpen()" (didDismiss)="closeSpecificDateModal()">
+  <ng-template>
+    <ion-header class="filter-header">
+      <ion-toolbar>
+        <ion-title>Añadir fecha específica</ion-title>
+      </ion-toolbar>
+    </ion-header>
+
+    <ion-content>
+        <ion-datetime
+          id="history-specific-date-datetime"
+          presentation="date"
+          locale="es-ES"
+          [multiple]="true"
+          [highlightedDates]="workSessionDateHighlights()"
+          [value]="specificDateDraft()"
+          (ionChange)="onSpecificDateSelection($event.detail.value)"
+        ></ion-datetime>
+
+        <div class="worked-date-calendar-legend" aria-label="Leyenda de calendario">
+          <span class="worked-date-calendar-swatch" aria-hidden="true"></span>
+          <p>Días con jornadas guardadas</p>
+        </div>
+
+      <div class="filter-modal-actions">
+        <button type="button" class="filter-modal-cancel" (click)="closeSpecificDateModal()">Cancelar</button>
+        <button type="button" class="filter-modal-apply" (click)="applySpecificDates()">Aplicar</button>
+      </div>
     </ion-content>
   </ng-template>
 </ion-modal>
@@ -188,15 +404,17 @@
     <ion-content>
       <ion-datetime
         id="history-filter-from-datetime"
-        presentation="date-time"
+        presentation="date"
         locale="es-ES"
-        hourCycle="h12"
-        [showDefaultTimeLabel]="false"
+        [highlightedDates]="workSessionDateHighlights()"
         [value]="filterFromDraft()"
         (ionChange)="onFilterDateSelection('from', $event.detail.value)"
-      >
-        <span slot="time-label" class="filter-time-slot">Hora desde</span>
-      </ion-datetime>
+      ></ion-datetime>
+
+      <div class="worked-date-calendar-legend" aria-label="Leyenda de calendario">
+        <span class="worked-date-calendar-swatch" aria-hidden="true"></span>
+        <p>Días con jornadas guardadas</p>
+      </div>
 
       <div class="filter-modal-actions">
         <button type="button" class="filter-modal-clear" (click)="clearFilterDate('from')">Limpiar</button>
@@ -218,15 +436,17 @@
     <ion-content>
       <ion-datetime
         id="history-filter-to-datetime"
-        presentation="date-time"
+        presentation="date"
         locale="es-ES"
-        hourCycle="h12"
-        [showDefaultTimeLabel]="false"
+        [highlightedDates]="workSessionDateHighlights()"
         [value]="filterToDraft()"
         (ionChange)="onFilterDateSelection('to', $event.detail.value)"
-      >
-        <span slot="time-label" class="filter-time-slot">Hora hasta</span>
-      </ion-datetime>
+      ></ion-datetime>
+
+      <div class="worked-date-calendar-legend" aria-label="Leyenda de calendario">
+        <span class="worked-date-calendar-swatch" aria-hidden="true"></span>
+        <p>Días con jornadas guardadas</p>
+      </div>
 
       <div class="filter-modal-actions">
         <button type="button" class="filter-modal-clear" (click)="clearFilterDate('to')">Limpiar</button>
@@ -237,7 +457,12 @@
   </ng-template>
 </ion-modal>
 
-<ion-modal cssClass="history-delete-modal" [isOpen]="deleteModalOpen()" (didDismiss)="closeDeleteModal()">
+<ion-modal
+  cssClass="history-delete-modal"
+  [isOpen]="deleteModalOpen()"
+  [backdropDismiss]="!deletingPendingSession()"
+  (didDismiss)="closeDeleteModal()"
+>
   <ng-template>
     <ion-header class="delete-header">
       <ion-toolbar>
@@ -264,11 +489,21 @@
           <span>Confirmo que deseo eliminar esta sesión.</span>
         </label>
 
+        @if (deleteModalError()) {
+        <p class="delete-error" role="alert">{{ deleteModalError() }}</p>
+        }
+
         <div class="delete-actions">
           <button type="button" class="delete-cancel-action" [disabled]="deletingPendingSession()" (click)="closeDeleteModal()">
             Cancelar
           </button>
-          <button type="button" class="delete-confirm-action" [disabled]="!canConfirmDelete()" (click)="confirmDeleteSession()">
+          <button
+            type="button"
+            class="delete-confirm-action"
+            aria-label="Confirmar eliminación de sesión"
+            [disabled]="!canConfirmDelete()"
+            (click)="confirmDeleteSession()"
+          >
             {{ deletingPendingSession() ? 'Eliminando...' : 'Eliminar' }}
           </button>
         </div>

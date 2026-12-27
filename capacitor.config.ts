@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.example.horastrabajadas',
-  appName: 'horas-trabajadas',
+  appId: 'com.dyl.horastrabajadas',
+  appName: 'Horas Trabajadas',
   webDir: 'dist/horas-trabajadas/browser'
 };
 
