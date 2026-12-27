@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive } from '@angular/router';
 
 import {
   IonApp,
@@ -18,8 +19,13 @@ import {
   sunnyOutline,
   timeOutline
 } from 'ionicons/icons';
+import { filter, map } from 'rxjs';
 
 import { PreferencesService } from './services/preferences.service';
+
+function isSettingsUrl(url: string): boolean {
+  return url.split(/[?#]/)[0] === '/settings';
+}
 
 @Component({
   selector: 'app-root',
@@ -42,7 +48,14 @@ export class App {
   private readonly preferences = inject(PreferencesService);
 
   protected readonly darkMode = computed(() => this.preferences.darkMode());
-  protected readonly showThemeToggle = signal(true);
+  private readonly router = inject(Router);
+  protected readonly showThemeToggle = toSignal(
+    this.router.events.pipe(
+      filter((event) => event instanceof NavigationEnd),
+      map((event) => isSettingsUrl(event.urlAfterRedirects))
+    ),
+    { initialValue: isSettingsUrl(this.router.url) }
+  );
 
   constructor() {
     addIcons({
@@ -66,5 +79,4 @@ export class App {
       console.error('No se pudo cambiar el tema', error);
     }
   }
-
 }
