@@ -1,5 +1,5 @@
 :host {
-  --history-top: calc(28px + env(safe-area-inset-top, 0px));
+  --history-top: max(28px, env(safe-area-inset-top, 0px));
   color: var(--h-tx);
   background: var(--h-bg);
   font-family: Roboto, 'Segoe UI', sans-serif;
