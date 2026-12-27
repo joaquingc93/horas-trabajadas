@@ -187,11 +187,14 @@ html.theme-dark ion-modal.entry-datetime-modal .picker-apply {
   color: #0b1020;
 }
 
-/* History page and its bottom sheets. */
+/* Tokens shared by the three pages and their bottom sheets. */
+app-entry-page,
 app-history-page,
+app-usuario-page,
 ion-modal.history-sheet {
   --h-bg: #f2f2f7;
   --h-sf: #ffffff;
+  --h-sf-rgb: 255, 255, 255;
   --h-bd: #dfe0ea;
   --h-tx: #111827;
   --h-mu: #5b6270;
@@ -200,16 +203,80 @@ ion-modal.history-sheet {
   --h-dg: #b91c1c;
 }
 
+.theme-dark app-entry-page,
 .theme-dark app-history-page,
+.theme-dark app-usuario-page,
 .theme-dark ion-modal.history-sheet {
   --h-bg: #0e111a;
   --h-sf: #1a2030;
+  --h-sf-rgb: 26, 32, 48;
   --h-bd: #2d3448;
   --h-tx: #f8fafc;
   --h-mu: #a8afbf;
   --h-ac: #c4a1ff;
   --h-soft: #33264f;
   --h-dg: #fca5a5;
+}
+
+:is(app-entry-page, app-history-page, app-usuario-page) {
+  --page-top: max(28px, env(safe-area-inset-top, 0px));
+  color: var(--h-tx);
+  background: var(--h-bg);
+  font-family: Roboto, 'Segoe UI', sans-serif;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+:is(app-entry-page, app-history-page, app-usuario-page) ion-content {
+  --background: var(--h-bg);
+  --color: var(--h-tx);
+}
+
+:is(app-entry-page, app-history-page, app-usuario-page) :is(h1, h2, p) {
+  margin: 0;
+}
+
+:is(app-entry-page, app-history-page, app-usuario-page) button {
+  font: inherit;
+  cursor: pointer;
+}
+
+:is(app-entry-page, app-history-page, app-usuario-page) :is(button, input):focus-visible {
+  outline: 2px solid var(--h-ac);
+  outline-offset: 2px;
+}
+
+/* Keeps scrolled content from showing through the status bar. */
+:is(app-entry-page, app-history-page, app-usuario-page) .status-cover {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--page-top);
+  background: var(--h-bg);
+  z-index: 2;
+}
+
+/* Active work center shown as a secondary line under the page title. */
+:is(app-entry-page, app-history-page) p.page-center {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: var(--h-mu);
+  overflow-wrap: anywhere;
+}
+
+:is(app-history-page, app-usuario-page) .toast-region {
+  position: absolute;
+  inset: auto 16px 12px;
+  z-index: 3;
+}
+
+:is(app-history-page, app-usuario-page) .toast {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--h-tx);
+  color: var(--h-bg);
+  font-weight: 500;
 }
 
 ion-modal.history-sheet {

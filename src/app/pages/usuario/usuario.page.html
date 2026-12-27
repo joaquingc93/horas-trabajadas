@@ -1,175 +1,202 @@
-<ion-header class="settings-header">
-  <ion-toolbar>
-    <ion-title>Ajustes</ion-title>
-  </ion-toolbar>
-</ion-header>
+<div class="status-cover" aria-hidden="true"></div>
 
-<ion-content [fullscreen]="true" [scrollY]="true" class="settings-content">
+<ion-content [fullscreen]="false">
   <main class="settings-shell">
-    <section class="settings-panel profile-panel">
-      <div class="settings-field">
-        <label for="settings-user-name">Usuario</label>
-        <input
-          id="settings-user-name"
-          [value]="userNameInput()"
-          placeholder="usuario_ejemplo"
-          (input)="onUserNameInput($event)"
-        />
-      </div>
+    <h1>Ajustes</h1>
 
-      <button type="button" class="settings-save-button" [disabled]="savingUser()" (click)="saveUserName()">
-        {{ savingUser() ? 'Guardando...' : 'Guardar usuario' }}
-      </button>
+    @if (pageError()) {
+      <p class="page-error" role="alert">{{ pageError() }}</p>
+    }
 
-      <p class="active-center-label">Centro activo: <strong>{{ activeWorkCenterName() }}</strong></p>
-    </section>
-
-    <section class="settings-panel work-centers-panel">
-      <div class="panel-head">
-        <h2>Centros de trabajo</h2>
-      </div>
-
-      @if (!hasWorkCenters()) {
-      <article class="empty-centers" aria-live="polite">
-        <div class="empty-centers-icon" aria-hidden="true">C</div>
-        <p>Aún no tienes centros. Crea uno para empezar a registrar jornadas.</p>
-      </article>
-      }
-
-      <div class="add-center-box">
-        <label for="settings-work-center">Nombre del centro</label>
-        <div class="add-center-row">
-          <input
-            id="settings-work-center"
-            [value]="workCenterNameInput()"
-            placeholder="Ej: Oficina Norte"
-            (input)="onWorkCenterNameInput($event)"
-          />
-          <button type="button" [disabled]="addingCenter()" (click)="addWorkCenter()">
-            {{ addingCenter() ? 'Creando...' : hasWorkCenters() ? 'Añadir' : 'Crear centro' }}
-          </button>
-        </div>
-      </div>
-
-      @if (hasWorkCenters()) {
-      <ul class="centers-list" aria-label="Lista de centros de trabajo">
-        @for (center of workCenters(); track center.id) {
-        <li
-          class="center-item"
-          [class.center-item-active]="isCenterActive(center.id)"
-          [class.center-item-pending-delete]="isDeletePendingCenter(center.id)"
-        >
+    <h2>Centros de trabajo</h2>
+    <p class="help">Las jornadas nuevas se guardan en el centro marcado.</p>
+    <div class="group">
+      @for (row of centers(); track row.center.id) {
+        <div class="center-row">
           <button
             type="button"
             class="center-main"
-            [disabled]="isCenterActive(center.id) || activatingCenterId() === center.id"
-            (click)="setActiveWorkCenter(center.id)"
+            [attr.aria-pressed]="row.active"
             [attr.aria-label]="
-              isCenterActive(center.id)
-                ? 'Centro activo ' + center.name
-                : activatingCenterId() === center.id
-                  ? 'Activando centro ' + center.name
-                  : 'Activar centro ' + center.name
+              (row.active ? 'Centro activo: ' : 'Usar ') + row.center.name + '. ' + row.info
             "
+            [disabled]="activatingCenterId() !== null"
+            (click)="activateCenter(row.center)"
           >
-            <div class="center-avatar" [class.center-avatar-active]="isCenterActive(center.id)" aria-hidden="true">
-              <ion-icon [name]="isCenterActive(center.id) ? 'business-outline' : 'location-outline'"></ion-icon>
-            </div>
-
-            <div class="center-copy">
-              <p class="center-name">{{ center.name }}</p>
-              @if (isCenterActive(center.id)) {
-              <span class="center-state">Activo</span>
-              } @else if (activatingCenterId() === center.id) {
-              <span class="center-state center-state-loading">Activando...</span>
-              }
-            </div>
+            <span class="radio" aria-hidden="true"></span>
+            <span class="center-copy">
+              <span class="center-name">{{ row.center.name }}</span>
+              <span class="center-info">{{ row.info }}</span>
+            </span>
           </button>
-
-          <div class="center-actions">
-            <button
-              type="button"
-              class="center-edit"
-              [class.center-edit-active]="isEditingCenter(center.id)"
-              [disabled]="savingCenterEdition() || deletingCenter()"
-              [attr.aria-label]="'Editar centro ' + center.name"
-              (click)="startEditWorkCenter(center)"
-            >
-              <ion-icon name="create-outline" aria-hidden="true"></ion-icon>
-            </button>
-
-            <button
-              type="button"
-              class="center-delete"
-              [class.center-delete-pending]="isDeletePendingCenter(center.id)"
-              [disabled]="deletingCenter()"
-              [attr.aria-label]="'Eliminar centro ' + center.name"
-              [attr.title]="'Eliminar centro ' + center.name"
-              (click)="askDeleteWorkCenter(center)"
-            >
-              <ion-icon name="trash-outline" aria-hidden="true"></ion-icon>
-            </button>
-          </div>
-
-          @if (isEditingCenter(center.id)) {
-          <div class="center-inline-editor">
-            <label class="center-inline-label" [attr.for]="'edit-work-center-' + center.id">Nuevo nombre</label>
-            <input
-              [id]="'edit-work-center-' + center.id"
-              [value]="editWorkCenterNameInput()"
-              placeholder="Ej: Oficina Centro"
-              (input)="onEditWorkCenterNameInput($event)"
-            />
-
-            <div class="center-inline-actions">
-              <button type="button" class="inline-cancel" [disabled]="savingCenterEdition()" (click)="cancelEditWorkCenter()">
-                Cancelar
-              </button>
-              <button type="button" class="inline-confirm" [disabled]="savingCenterEdition()" (click)="saveWorkCenterEdition()">
-                {{ savingCenterEdition() ? 'Guardando...' : 'Guardar nombre' }}
-              </button>
-            </div>
-          </div>
-          }
-
-          @if (isDeletePendingCenter(center.id)) {
-          <div class="center-delete-warning" aria-live="polite">
-            <p class="delete-warning-title">¿Eliminar centro? Esta acción no se puede deshacer.</p>
-            @if (pendingDeleteSessionsCount() > 0) {
-            <p class="delete-warning-copy">
-              Se eliminarán {{ sessionsCountLabel(pendingDeleteSessionsCount()) }} asociadas a este centro.
-            </p>
-            }
-
-            <div class="center-inline-actions">
-              <button
-                type="button"
-                class="inline-cancel"
-                [disabled]="deletingCenter()"
-                (click)="cancelDeleteWorkCenter()"
-              >
-                No
-              </button>
-              <button
-                type="button"
-                class="inline-danger"
-                [disabled]="deletingCenter()"
-                (click)="confirmDeleteWorkCenter()"
-              >
-                {{ deletingCenter() ? 'Eliminando...' : 'Sí, eliminar' }}
-              </button>
-            </div>
-          </div>
-          }
-        </li>
-        }
-      </ul>
+          <button
+            type="button"
+            class="center-edit"
+            aria-haspopup="dialog"
+            [attr.aria-label]="'Editar ' + row.center.name"
+            (click)="openSheet('edit', row.center)"
+          >
+            Editar
+          </button>
+        </div>
+      } @empty {
+        <p class="empty-centers">
+          Aún no tienes centros. Crea uno para empezar a registrar jornadas.
+        </p>
       }
+      <button type="button" class="add-center" aria-haspopup="dialog" (click)="openSheet('add')">
+        <ion-icon name="add-outline" aria-hidden="true"></ion-icon>
+        Añadir centro
+      </button>
+    </div>
 
-    </section>
+    <h2>Tus datos</h2>
+    <div class="group">
+      <button
+        type="button"
+        class="row"
+        data-row="name"
+        aria-haspopup="dialog"
+        (click)="openSheet('name')"
+      >
+        <span>Nombre</span>
+        <span class="row-value">
+          {{ userName() || 'Sin nombre' }}
+          <ion-icon name="chevron-forward-outline" aria-hidden="true"></ion-icon>
+        </span>
+      </button>
+      <button
+        type="button"
+        class="row"
+        data-row="rate"
+        aria-haspopup="dialog"
+        (click)="openSheet('rate')"
+      >
+        <span>Tarifa habitual</span>
+        <span class="row-value">
+          {{ usualRate() }}
+          <ion-icon name="chevron-forward-outline" aria-hidden="true"></ion-icon>
+        </span>
+      </button>
+    </div>
 
-    @if (message()) {
-    <p class="settings-message" aria-live="polite">{{ message() }}</p>
-    }
+    <h2>Apariencia</h2>
+    <div class="group">
+      <button
+        type="button"
+        class="row"
+        role="switch"
+        [attr.aria-checked]="darkMode()"
+        [disabled]="changingTheme()"
+        (click)="toggleTheme()"
+      >
+        <span>Tema oscuro</span>
+        <span class="switch" aria-hidden="true"><span></span></span>
+      </button>
+    </div>
   </main>
 </ion-content>
+
+<div class="toast-region" aria-live="polite">
+  @if (message()) {
+    <p class="toast">{{ message() }}</p>
+  }
+</div>
+
+<ion-modal
+  cssClass="history-sheet"
+  [attr.aria-label]="confirmingDelete() ? 'Eliminar centro' : form().title"
+  [isOpen]="sheetOpen()"
+  [backdropDismiss]="!busy()"
+  [canDismiss]="canDismissSheet"
+  (didDismiss)="closeSheet()"
+>
+  <ng-template>
+    <form class="history-sheet-body" novalidate (submit)="saveSheet($event)">
+      <div class="sheet-head">
+        <h2>{{ confirmingDelete() ? 'Eliminar centro' : form().title }}</h2>
+        <button
+          type="button"
+          class="sheet-close"
+          aria-label="Cerrar"
+          [disabled]="busy()"
+          (click)="closeSheet()"
+        >
+          <ion-icon name="close-outline" aria-hidden="true"></ion-icon>
+        </button>
+      </div>
+
+      @if (confirmingDelete()) {
+        <p class="sheet-question">{{ deleteQuestion() }}</p>
+        @if (sheetError()) {
+          <p class="sheet-error" role="alert">{{ sheetError() }}</p>
+        }
+        <div class="sheet-actions">
+          <button
+            type="button"
+            class="sheet-button"
+            data-action="cancel-delete"
+            [disabled]="busy()"
+            (click)="cancelDelete()"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            class="sheet-button sheet-button-danger"
+            data-action="confirm-delete"
+            [disabled]="busy()"
+            (click)="confirmDelete()"
+          >
+            {{ busy() ? 'Eliminando…' : 'Eliminar' }}
+          </button>
+        </div>
+      } @else {
+        <div class="field">
+          <label for="settings-sheet-field">{{ form().label }}</label>
+          <input
+            id="settings-sheet-field"
+            type="text"
+            autocomplete="off"
+            aria-describedby="settings-sheet-hint"
+            [attr.inputmode]="sheet() === 'rate' ? 'decimal' : 'text'"
+            [attr.maxlength]="sheet() === 'add' || sheet() === 'edit' ? 60 : null"
+            [attr.aria-invalid]="hint().error"
+            [value]="draft()"
+            [readOnly]="busy()"
+            (input)="onDraftInput($event)"
+          />
+          <p
+            id="settings-sheet-hint"
+            class="hint"
+            aria-live="polite"
+            [class.hint-error]="hint().error"
+          >
+            {{ hint().text }}
+          </p>
+        </div>
+        @if (sheetError()) {
+          <p class="sheet-error" role="alert">{{ sheetError() }}</p>
+        }
+        <button
+          type="submit"
+          class="sheet-button sheet-button-primary"
+          [disabled]="busy() || draftInvalid()"
+        >
+          {{ busy() ? 'Guardando…' : form().save }}
+        </button>
+        @if (sheet() === 'edit') {
+          <button
+            type="button"
+            class="sheet-button sheet-button-link"
+            data-action="ask-delete"
+            [disabled]="busy()"
+            (click)="askDelete()"
+          >
+            Eliminar centro
+          </button>
+        }
+      }
+    </form>
+  </ng-template>
+</ion-modal>

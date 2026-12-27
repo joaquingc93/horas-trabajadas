@@ -1,4 +1,4 @@
-import { CUSTOM_ELEMENTS_SCHEMA, Component, signal } from '@angular/core';
+import { CUSTOM_ELEMENTS_SCHEMA, Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 
@@ -30,36 +30,22 @@ describe('App routes', () => {
   });
 });
 
-describe('App theme toggle', () => {
-  it('is rendered only on the settings route', async () => {
+describe('App shell', () => {
+  it('leaves the theme control to the settings page', async () => {
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([
-          { path: 'history', component: BlankPage },
-          { path: 'settings', component: BlankPage },
-          { path: 'usuario', redirectTo: 'settings' }
-        ]),
+        provideRouter([{ path: 'settings', component: BlankPage }]),
         { provide: BackButtonService, useValue: { start: async () => undefined } },
-        {
-          provide: PreferencesService,
-          useValue: { darkMode: signal(false), ensureLoaded: async () => undefined }
-        }
+        { provide: PreferencesService, useValue: { ensureLoaded: async () => undefined } }
       ]
     });
     TestBed.overrideComponent(App, { set: { imports: [], schemas: [CUSTOM_ELEMENTS_SCHEMA] } });
     const fixture = TestBed.createComponent(App);
-    const router = TestBed.inject(Router);
 
-    async function toggleShownAt(url: string): Promise<boolean> {
-      await router.navigateByUrl(url);
-      fixture.detectChanges();
-      return (fixture.nativeElement as HTMLElement).querySelector('.global-theme-toggle') !== null;
-    }
+    await TestBed.inject(Router).navigateByUrl('/settings');
+    fixture.detectChanges();
 
-    expect(await toggleShownAt('/history')).toBe(false);
-    expect(await toggleShownAt('/settings')).toBe(true);
-    expect(await toggleShownAt('/history')).toBe(false);
-    expect(await toggleShownAt('/usuario')).toBe(true);
-    expect(await toggleShownAt('/settings?from=tab')).toBe(true);
+    const shell = fixture.nativeElement as HTMLElement;
+    expect(shell.querySelector('[role="switch"], .global-theme-toggle, button')).toBeNull();
   });
 });

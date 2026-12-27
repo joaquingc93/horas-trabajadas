@@ -1,46 +1,7 @@
-:host {
-  --history-top: max(28px, env(safe-area-inset-top, 0px));
-  color: var(--h-tx);
-  background: var(--h-bg);
-  font-family: Roboto, 'Segoe UI', sans-serif;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.3;
-}
-
-ion-content {
-  --background: var(--h-bg);
-  --color: var(--h-tx);
-}
-
-/* Keeps scrolled content from showing through the status bar. */
-.status-cover {
-  position: absolute;
-  inset: 0 0 auto;
-  height: var(--history-top);
-  background: var(--h-bg);
-  z-index: 2;
-}
-
 .history-shell {
   max-width: 640px;
   margin: 0 auto;
-  padding: var(--history-top) 16px 96px;
-}
-
-h1,
-h2,
-p {
-  margin: 0;
-}
-
-button {
-  font: inherit;
-  cursor: pointer;
-}
-
-button:focus-visible {
-  outline: 2px solid var(--h-ac);
-  outline-offset: 2px;
+  padding: var(--page-top) 16px 96px;
 }
 
 .history-title,
@@ -85,14 +46,6 @@ button:focus-visible {
   cursor: default;
 }
 
-p.history-center {
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  color: var(--h-mu);
-  overflow-wrap: anywhere;
-}
-
 .chips {
   display: flex;
   gap: 6px;
@@ -122,7 +75,7 @@ p.history-center {
 
 .totals {
   position: sticky;
-  top: var(--history-top);
+  top: var(--page-top);
   z-index: 1;
   margin: 0 -16px;
   padding: 4px 16px 8px;
@@ -274,16 +227,3 @@ p.history-center {
   border-radius: 12px;
 }
 
-.toast-region {
-  position: absolute;
-  inset: auto 16px 12px;
-  z-index: 3;
-}
-
-.toast {
-  padding: 14px 16px;
-  border-radius: 14px;
-  background: var(--h-tx);
-  color: var(--h-bg);
-  font-weight: 500;
-}
