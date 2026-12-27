@@ -364,13 +364,7 @@ export class HistoryPage {
     const start = new Date(session.startIso);
     const end = new Date(session.endIso);
     const range = `${this.timeFormatter.format(start)} - ${this.timeFormatter.format(end)}`;
-    const extraDays = countLocalDaysBetween(start, end);
-
-    if (extraDays <= 0) {
-      return range;
-    }
-
-    return `${range} (+${extraDays} ${extraDays === 1 ? 'día' : 'días'})`;
+    return `${range}${this.formatDayChange(session)}`;
   }
 
   protected formatHours(value: number): string {
@@ -666,7 +660,7 @@ export class HistoryPage {
         body: rows.map((session) => [
           this.formatDateForPdf(session.startIso),
           this.formatTimeForPdf(session.startIso),
-          this.formatTimeForPdf(session.endIso),
+          this.formatEndTimeForExport(session),
           `$${session.hourlyRate.toFixed(2)}/hr`,
           session.durationHours.toFixed(2),
           this.formatCurrency(session.totalIncome)
@@ -722,7 +716,7 @@ export class HistoryPage {
         rows: rows.map((session) => ({
           date: this.formatDateForPdf(session.startIso),
           start: this.formatTimeForPdf(session.startIso),
-          end: this.formatTimeForPdf(session.endIso),
+          end: this.formatEndTimeForExport(session),
           hourlyRate: session.hourlyRate,
           hours: session.durationHours,
           income: session.totalIncome
@@ -872,6 +866,16 @@ export class HistoryPage {
     const hours = `${date.getHours()}`.padStart(2, '0');
     const minutes = `${date.getMinutes()}`.padStart(2, '0');
     return `${hours}:${minutes}`;
+  }
+
+  private formatEndTimeForExport(session: WorkSession): string {
+    return `${this.formatTimeForPdf(session.endIso)}${this.formatDayChange(session)}`;
+  }
+
+  /** Suffix for sessions that end on a later day, such as ' (+1 día)'; empty otherwise. */
+  private formatDayChange(session: WorkSession): string {
+    const extraDays = countLocalDaysBetween(new Date(session.startIso), new Date(session.endIso));
+    return extraDays > 0 ? ` (+${extraDays} ${extraDays === 1 ? 'día' : 'días'})` : '';
   }
 
   private round2(value: number): number {

@@ -207,9 +207,10 @@ export class UsuarioPage {
     }
 
     this.deletingCenter.set(true);
+    let removedSessionsCount = 0;
 
     try {
-      const removedSessionsCount = await this.sessionsStore.removeByWorkCenterId(centerId);
+      removedSessionsCount = await this.sessionsStore.removeByWorkCenterId(centerId);
       const deletedCenter = await this.preferences.removeWorkCenter(centerId);
       this.cancelDeleteWorkCenter(true);
 
@@ -223,7 +224,12 @@ export class UsuarioPage {
       this.message.set(`Centro "${deletedCenter.name}" eliminado.`);
     } catch (error) {
       const fallback = error instanceof Error ? error.message : 'No se pudo eliminar el centro.';
-      this.message.set(fallback);
+      this.message.set(
+        removedSessionsCount > 0
+          ? `Historial del centro eliminado (${this.sessionsCountLabel(removedSessionsCount)}), pero no se pudo eliminar el centro. Inténtalo de nuevo.`
+          : fallback
+      );
+      this.pendingDeleteSessionsCount.set(this.sessionsStore.countByWorkCenterId(centerId));
     } finally {
       this.deletingCenter.set(false);
     }

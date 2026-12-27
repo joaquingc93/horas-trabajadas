@@ -9,6 +9,7 @@ import {
 } from '../models/app-preferences';
 import { LEGACY_WORK_CENTER, LEGACY_WORK_CENTER_ID, WorkCenter } from '../models/work-center';
 import { WORK_SESSIONS_STORAGE_KEY } from '../models/work-session';
+import { writeToStorage } from '../utils/storage-write.util';
 
 const APP_STORAGE_SCHEMA_VERSION_KEY = 'app-storage-schema-version';
 const APP_STORAGE_SCHEMA_VERSION = 1;
@@ -22,6 +23,7 @@ export class PreferencesService {
   private readonly storage = inject(Storage);
   private initPromise: Promise<unknown> | null = null;
   private loadPromise: Promise<void> | null = null;
+  private lastMutation: Promise<unknown> = Promise.resolve();
   private readonly preferencesSignal = signal<AppPreferences>(DEFAULT_APP_PREFERENCES);
   private readonly readySignal = signal(false);
 
@@ -58,145 +60,163 @@ export class PreferencesService {
   async update(partial: PreferencesInput): Promise<AppPreferences> {
     await this.ensureLoaded();
 
-    const current = this.preferencesSignal();
-    const next: AppPreferences = {
-      ...current,
-      ...partial,
-      userName: partial.userName ?? current.userName,
-      defaultHourlyRate:
-        partial.defaultHourlyRate !== undefined
-          ? this.sanitizeHourlyRate(partial.defaultHourlyRate)
-          : current.defaultHourlyRate,
-      darkMode: partial.darkMode ?? current.darkMode,
-      workCenters: current.workCenters,
-      activeWorkCenterId: current.activeWorkCenterId
-    };
+    return this.runExclusive(async () => {
+      const current = this.preferencesSignal();
+      const next: AppPreferences = {
+        ...current,
+        ...partial,
+        userName: partial.userName ?? current.userName,
+        defaultHourlyRate:
+          partial.defaultHourlyRate !== undefined
+            ? this.sanitizeHourlyRate(partial.defaultHourlyRate)
+            : current.defaultHourlyRate,
+        darkMode: partial.darkMode ?? current.darkMode,
+        workCenters: current.workCenters,
+        activeWorkCenterId: current.activeWorkCenterId
+      };
 
-    this.preferencesSignal.set(next);
-    this.applyTheme(next.darkMode);
-    await this.storage.set(APP_PREFERENCES_STORAGE_KEY, next);
-    return next;
+      await this.persist(next);
+      return next;
+    });
   }
 
   async addWorkCenter(name: string): Promise<WorkCenter> {
     await this.ensureLoaded();
 
-    const normalizedName = this.sanitizeWorkCenterName(name);
+    return this.runExclusive(async () => {
+      const normalizedName = this.sanitizeWorkCenterName(name);
 
-    const current = this.preferencesSignal();
-    const duplicated = this.hasDuplicatedWorkCenterName(current.workCenters, normalizedName);
-    if (duplicated) {
-      throw new Error('Ese centro ya existe.');
-    }
+      const current = this.preferencesSignal();
+      const duplicated = this.hasDuplicatedWorkCenterName(current.workCenters, normalizedName);
+      if (duplicated) {
+        throw new Error('Ese centro ya existe.');
+      }
 
-    const newCenter: WorkCenter = {
-      id: this.buildWorkCenterId(normalizedName),
-      name: normalizedName,
-      createdAtIso: new Date().toISOString()
-    };
+      const newCenter: WorkCenter = {
+        id: this.buildWorkCenterId(normalizedName),
+        name: normalizedName,
+        createdAtIso: new Date().toISOString()
+      };
 
-    const next: AppPreferences = {
-      ...current,
-      workCenters: [newCenter, ...current.workCenters],
-      activeWorkCenterId: current.activeWorkCenterId || newCenter.id
-    };
+      const next: AppPreferences = {
+        ...current,
+        workCenters: [newCenter, ...current.workCenters],
+        activeWorkCenterId: current.activeWorkCenterId || newCenter.id
+      };
 
-    this.preferencesSignal.set(next);
-    await this.storage.set(APP_PREFERENCES_STORAGE_KEY, next);
-    return newCenter;
+      await this.persist(next);
+      return newCenter;
+    });
   }
 
   async updateWorkCenter(id: string, name: string): Promise<WorkCenter> {
     await this.ensureLoaded();
 
-    const centerId = id.trim();
-    if (!centerId) {
-      throw new Error('No se encontró el centro a editar.');
-    }
+    return this.runExclusive(async () => {
+      const centerId = id.trim();
+      if (!centerId) {
+        throw new Error('No se encontró el centro a editar.');
+      }
 
-    const normalizedName = this.sanitizeWorkCenterName(name);
-    const current = this.preferencesSignal();
-    const centerIndex = current.workCenters.findIndex((center) => center.id === centerId);
-    if (centerIndex < 0) {
-      throw new Error('No se encontró el centro a editar.');
-    }
+      const normalizedName = this.sanitizeWorkCenterName(name);
+      const current = this.preferencesSignal();
+      const centerIndex = current.workCenters.findIndex((center) => center.id === centerId);
+      if (centerIndex < 0) {
+        throw new Error('No se encontró el centro a editar.');
+      }
 
-    const duplicated = this.hasDuplicatedWorkCenterName(current.workCenters, normalizedName, centerId);
-    if (duplicated) {
-      throw new Error('Ese centro ya existe.');
-    }
+      const duplicated = this.hasDuplicatedWorkCenterName(current.workCenters, normalizedName, centerId);
+      if (duplicated) {
+        throw new Error('Ese centro ya existe.');
+      }
 
-    const nextCenter: WorkCenter = {
-      ...current.workCenters[centerIndex],
-      name: normalizedName
-    };
+      const nextCenter: WorkCenter = {
+        ...current.workCenters[centerIndex],
+        name: normalizedName
+      };
 
-    const nextWorkCenters = [...current.workCenters];
-    nextWorkCenters[centerIndex] = nextCenter;
+      const nextWorkCenters = [...current.workCenters];
+      nextWorkCenters[centerIndex] = nextCenter;
 
-    const next: AppPreferences = {
-      ...current,
-      workCenters: nextWorkCenters,
-      activeWorkCenterId: current.activeWorkCenterId
-    };
+      const next: AppPreferences = {
+        ...current,
+        workCenters: nextWorkCenters,
+        activeWorkCenterId: current.activeWorkCenterId
+      };
 
-    this.preferencesSignal.set(next);
-    await this.storage.set(APP_PREFERENCES_STORAGE_KEY, next);
-    return nextCenter;
+      await this.persist(next);
+      return nextCenter;
+    });
   }
 
   async removeWorkCenter(id: string): Promise<WorkCenter> {
     await this.ensureLoaded();
 
-    const centerId = id.trim();
-    if (!centerId) {
-      throw new Error('No se encontró el centro a eliminar.');
-    }
+    return this.runExclusive(async () => {
+      const centerId = id.trim();
+      if (!centerId) {
+        throw new Error('No se encontró el centro a eliminar.');
+      }
 
-    const current = this.preferencesSignal();
-    const centerToRemove = current.workCenters.find((center) => center.id === centerId);
-    if (!centerToRemove) {
-      throw new Error('No se encontró el centro a eliminar.');
-    }
+      const current = this.preferencesSignal();
+      const centerToRemove = current.workCenters.find((center) => center.id === centerId);
+      if (!centerToRemove) {
+        throw new Error('No se encontró el centro a eliminar.');
+      }
 
-    const nextWorkCenters = current.workCenters.filter((center) => center.id !== centerId);
-    const activeWorkCenterId = this.resolveActiveWorkCenterId(
-      current.activeWorkCenterId === centerId ? '' : current.activeWorkCenterId,
-      nextWorkCenters
-    );
+      const nextWorkCenters = current.workCenters.filter((center) => center.id !== centerId);
+      const activeWorkCenterId = this.resolveActiveWorkCenterId(
+        current.activeWorkCenterId === centerId ? '' : current.activeWorkCenterId,
+        nextWorkCenters
+      );
 
-    const next: AppPreferences = {
-      ...current,
-      workCenters: nextWorkCenters,
-      activeWorkCenterId
-    };
+      const next: AppPreferences = {
+        ...current,
+        workCenters: nextWorkCenters,
+        activeWorkCenterId
+      };
 
-    this.preferencesSignal.set(next);
-    await this.storage.set(APP_PREFERENCES_STORAGE_KEY, next);
-    return centerToRemove;
+      await this.persist(next);
+      return centerToRemove;
+    });
   }
 
   async setActiveWorkCenter(id: string): Promise<void> {
     await this.ensureLoaded();
 
-    const normalizedId = id.trim();
-    const current = this.preferencesSignal();
-    const exists = current.workCenters.some((center) => center.id === normalizedId);
-    if (!exists) {
-      throw new Error('No se encontró el centro de trabajo seleccionado.');
-    }
+    await this.runExclusive(async () => {
+      const normalizedId = id.trim();
+      const current = this.preferencesSignal();
+      const exists = current.workCenters.some((center) => center.id === normalizedId);
+      if (!exists) {
+        throw new Error('No se encontró el centro de trabajo seleccionado.');
+      }
 
-    const next: AppPreferences = {
-      ...current,
-      activeWorkCenterId: normalizedId
-    };
+      const next: AppPreferences = {
+        ...current,
+        activeWorkCenterId: normalizedId
+      };
 
-    this.preferencesSignal.set(next);
-    await this.storage.set(APP_PREFERENCES_STORAGE_KEY, next);
+      await this.persist(next);
+    });
   }
 
   async setDarkMode(value: boolean): Promise<void> {
     await this.update({ darkMode: value });
+  }
+
+  /** Saves first, so the app never shows a change that is not stored. */
+  private async persist(next: AppPreferences): Promise<void> {
+    await writeToStorage(() => this.storage.set(APP_PREFERENCES_STORAGE_KEY, next));
+    this.preferencesSignal.set(next);
+    this.applyTheme(next.darkMode);
+  }
+
+  /** Runs mutations one at a time, so each one starts from the result of the previous one. */
+  private runExclusive<T>(mutation: () => Promise<T>): Promise<T> {
+    const result = this.lastMutation.then(mutation);
+    this.lastMutation = result.catch(() => undefined);
+    return result;
   }
 
   private async load(): Promise<void> {

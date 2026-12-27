@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 
 import { WorkSession } from '../models/work-session';
+import { SAVE_ERROR_MESSAGE } from '../utils/storage-write.util';
 import { SessionStorageService } from './session-storage.service';
 import { SessionsStoreService } from './sessions-store.service';
 
@@ -93,7 +94,7 @@ describe('SessionsStoreService', () => {
     await store.ensureLoaded();
     saveAll.mockRejectedValueOnce(new Error('No space left'));
 
-    await expect(mutate()).rejects.toThrow('No space left');
+    await expect(mutate()).rejects.toThrow(SAVE_ERROR_MESSAGE);
 
     expect(store.sessions()).toEqual([stored]);
   });
@@ -102,7 +103,7 @@ describe('SessionsStoreService', () => {
     await store.ensureLoaded();
     clear.mockRejectedValueOnce(new Error('No space left'));
 
-    await expect(store.clear()).rejects.toThrow('No space left');
+    await expect(store.clear()).rejects.toThrow(SAVE_ERROR_MESSAGE);
 
     expect(store.sessions()).toEqual([stored]);
   });

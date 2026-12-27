@@ -1,6 +1,7 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 
 import { WorkSession } from '../models/work-session';
+import { writeToStorage } from '../utils/storage-write.util';
 import { SessionStorageService } from './session-storage.service';
 
 @Injectable({ providedIn: 'root' })
@@ -138,14 +139,14 @@ export class SessionsStoreService {
   async clear(): Promise<void> {
     await this.ensureLoaded();
     await this.runExclusive(async () => {
-      await this.storage.clear();
+      await writeToStorage(() => this.storage.clear());
       this.sessionsSignal.set([]);
     });
   }
 
   /** Saves first, so the list never shows a change that is not stored. */
   private async persist(sessions: WorkSession[]): Promise<void> {
-    await this.storage.saveAll(sessions);
+    await writeToStorage(() => this.storage.saveAll(sessions));
     this.sessionsSignal.set(sessions);
   }
 

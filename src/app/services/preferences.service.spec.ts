@@ -5,6 +5,7 @@ import { Storage } from '@ionic/storage-angular';
 import { APP_PREFERENCES_STORAGE_KEY } from '../models/app-preferences';
 import { LEGACY_WORK_CENTER_ID } from '../models/work-center';
 import { WORK_SESSIONS_STORAGE_KEY, WorkSession } from '../models/work-session';
+import { SAVE_ERROR_MESSAGE } from '../utils/storage-write.util';
 import { PreferencesService } from './preferences.service';
 
 const APP_STORAGE_SCHEMA_VERSION_KEY = 'app-storage-schema-version';
@@ -17,6 +18,7 @@ class StorageStub {
   createCalls = 0;
   createFailures = 0;
   getFailures = 0;
+  setFailures = 0;
   getCalls = 0;
 
   async create(): Promise<this> {
@@ -38,6 +40,11 @@ class StorageStub {
   }
 
   async set(key: string, value: unknown): Promise<void> {
+    await Promise.resolve();
+    if (this.setFailures > 0) {
+      this.setFailures -= 1;
+      throw new Error('QuotaExceededError');
+    }
     this.data.set(key, value);
     this.setCalls.push([key, value]);
   }
@@ -222,6 +229,77 @@ describe('PreferencesService', () => {
 
       expect(storage.createCalls).toBe(2);
       expect(service.userName()).toBe('Luis');
+    });
+  });
+
+  describe('when the changes cannot be saved', () => {
+    const currentPreferences = {
+      userName: 'Luis',
+      defaultHourlyRate: 18,
+      darkMode: false,
+      workCenters: [
+        { id: 'center-1', name: 'Centro Sur', createdAtIso: '2026-03-11T08:00:00.000Z' },
+        { id: 'center-2', name: 'Centro Norte', createdAtIso: '2026-03-12T08:00:00.000Z' }
+      ],
+      activeWorkCenterId: 'center-1'
+    };
+
+    beforeEach(async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      setup({
+        [APP_STORAGE_SCHEMA_VERSION_KEY]: 1,
+        [APP_PREFERENCES_STORAGE_KEY]: currentPreferences
+      });
+      await service.ensureLoaded();
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it.each([
+      ['update', () => service.update({ userName: 'Otro' })],
+      ['setDarkMode', () => service.setDarkMode(true)],
+      ['addWorkCenter', () => service.addWorkCenter('Centro Este')],
+      ['updateWorkCenter', () => service.updateWorkCenter('center-1', 'Centro Oeste')],
+      ['removeWorkCenter', () => service.removeWorkCenter('center-1')],
+      ['setActiveWorkCenter', () => service.setActiveWorkCenter('center-2')]
+    ])('%s explains the failure and leaves the state and theme untouched', async (_, mutate) => {
+      storage.setFailures = 1;
+
+      await expect(mutate()).rejects.toThrow(SAVE_ERROR_MESSAGE);
+
+      expect(service.preferences()).toEqual(currentPreferences);
+      expect(document.documentElement.classList.contains('theme-dark')).toBe(false);
+    });
+
+    it('does not apply a failed change together with the next successful save', async () => {
+      storage.setFailures = 1;
+      await expect(service.removeWorkCenter('center-1')).rejects.toThrow();
+
+      await service.update({ userName: 'Otro' });
+
+      expect(storage.data.get(APP_PREFERENCES_STORAGE_KEY)).toEqual({
+        ...currentPreferences,
+        userName: 'Otro'
+      });
+    });
+
+    it('keeps every change when several are requested at once', async () => {
+      await Promise.all([
+        service.update({ defaultHourlyRate: 30 }),
+        service.setDarkMode(true),
+        service.setActiveWorkCenter('center-2')
+      ]);
+
+      const expected = {
+        ...currentPreferences,
+        defaultHourlyRate: 30,
+        darkMode: true,
+        activeWorkCenterId: 'center-2'
+      };
+      expect(service.preferences()).toEqual(expected);
+      expect(storage.data.get(APP_PREFERENCES_STORAGE_KEY)).toEqual(expected);
     });
   });
 

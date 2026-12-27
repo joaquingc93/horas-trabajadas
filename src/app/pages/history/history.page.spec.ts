@@ -3,6 +3,8 @@ import { CUSTOM_ELEMENTS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ReactiveFormsModule } from '@angular/forms';
 
+import * as XLSX from 'xlsx';
+
 import { WorkSession } from '../../models/work-session';
 import { PreferencesService } from '../../services/preferences.service';
 import { SessionsStoreService } from '../../services/sessions-store.service';
@@ -76,8 +78,10 @@ describe('HistoryPage', () => {
   let update: ReturnType<typeof vi.fn<(...args: unknown[]) => Promise<WorkSession>>>;
   let remove: ReturnType<typeof vi.fn<(id: string) => Promise<void>>>;
   let page: HistoryPageInternals;
+  const sessions = signal<WorkSession[]>([]);
 
   beforeEach(() => {
+    sessions.set([session]);
     update = vi.fn<(...args: unknown[]) => Promise<WorkSession>>().mockResolvedValue(session);
 
     remove = vi.fn<(id: string) => Promise<void>>().mockResolvedValue(undefined);
@@ -87,7 +91,7 @@ describe('HistoryPage', () => {
       providers: [
         {
           provide: SessionsStoreService,
-          useValue: { sessions: signal([session]), ensureLoaded: async () => undefined, update, remove }
+          useValue: { sessions, ensureLoaded: async () => undefined, update, remove }
         },
         {
           provide: PreferencesService,
@@ -203,6 +207,36 @@ describe('HistoryPage', () => {
     ['several days later', new Date(2026, 2, 30, 9, 0), '08:00 - 09:00 (+16 días)']
   ])('marks when the session ends on %s', (_, end, expected) => {
     expect(page.formatTimeRange({ ...session, endIso: end.toISOString() })).toBe(expected);
+  });
+
+  describe('end time in the exported reports', () => {
+    const overnight: WorkSession = {
+      ...session,
+      endIso: new Date(2026, 2, 15, 6, 0).toISOString()
+    };
+
+    async function exportedData(run: () => Promise<void>): Promise<string> {
+      native.writeFile.mockReset().mockResolvedValue({ uri: 'file:///cache/report' });
+      native.canShare.mockReset().mockResolvedValue({ value: false });
+      await run();
+      return native.writeFile.mock.calls[0][0].data;
+    }
+
+    it('marks the day change in the PDF', async () => {
+      sessions.set([overnight]);
+
+      // Parentheses are escaped inside PDF text.
+      expect(atob(await exportedData(() => page.exportPdf()))).toContain('06:00 \\(+1 día\\)');
+    });
+
+    it('marks the day change in the Excel, only where it applies', async () => {
+      sessions.set([overnight, { ...session, id: 'session-2' }]);
+
+      const data = await exportedData(() => page.exportExcel());
+      const sheet = Object.values(XLSX.read(data, { type: 'base64' }).Sheets)[0];
+
+      expect([sheet['C9'].v, sheet['C10'].v].sort()).toEqual(['06:00 (+1 día)', '10:00']);
+    });
   });
 
   describe.each([

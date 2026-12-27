@@ -42,7 +42,7 @@ export function buildExportSheet(data: ExportSheetData): XLSX.WorkSheet {
     ]),
   ]);
 
-  sheet['!cols'] = [{ wch: 18 }, { wch: 12 }, { wch: 10 }, { wch: 14 }, { wch: 10 }, { wch: 12 }];
+  sheet['!cols'] = [{ wch: 18 }, { wch: 12 }, { wch: 17 }, { wch: 14 }, { wch: 10 }, { wch: 12 }];
   sheet['!merges'] = [
     { s: { r: 0, c: 0 }, e: { r: 0, c: 5 } },
     { s: { r: 1, c: 0 }, e: { r: 1, c: 5 } },
