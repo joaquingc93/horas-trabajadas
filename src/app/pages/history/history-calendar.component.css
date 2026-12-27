@@ -70,6 +70,11 @@
   background: #ffffff;
 }
 
+.calendar-step:disabled,
+.calendar-day:disabled {
+  opacity: 0.35;
+}
+
 button:focus-visible {
   outline: 2px solid var(--h-ac);
   outline-offset: -2px;

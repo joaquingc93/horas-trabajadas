@@ -1,225 +1,261 @@
-<ion-header class="entry-header">
-  <ion-toolbar>
-    <ion-title>Registrar Jornada Laboral</ion-title>
-  </ion-toolbar>
-</ion-header>
+<div class="status-cover" aria-hidden="true"></div>
 
-<ion-content [fullscreen]="true">
+<ion-content [fullscreen]="false">
   @if (centerGuardVisible()) {
-  <div class="center-guard-backdrop" aria-modal="true" role="dialog" aria-labelledby="center-guard-title">
-    <article class="center-guard-modal">
-      <div class="center-guard-icon" aria-hidden="true">!</div>
-      <h2 id="center-guard-title">Centro de trabajo requerido</h2>
-      <p>
-        Es necesario tener un centro de trabajo activo para registrar jornadas. Si no tienes uno,
-        crealo desde Ajustes.
-      </p>
-      <div class="center-guard-actions">
-        <button type="button" class="center-guard-primary" (click)="goToSettings()">Ir a Ajustes</button>
-        <button type="button" class="center-guard-secondary" (click)="dismissCenterGuard()">Ahora no</button>
-      </div>
-    </article>
-  </div>
+    <div
+      class="center-guard-backdrop"
+      aria-modal="true"
+      role="dialog"
+      aria-labelledby="center-guard-title"
+    >
+      <article class="center-guard-modal">
+        <h2 id="center-guard-title">Centro de trabajo requerido</h2>
+        <p>
+          Es necesario tener un centro de trabajo activo para registrar jornadas. Si no tienes uno,
+          créalo desde Ajustes.
+        </p>
+        <button type="button" class="primary-button" (click)="goToSettings()">Ir a Ajustes</button>
+        <button type="button" class="secondary-button" (click)="dismissCenterGuard()">
+          Ahora no
+        </button>
+      </article>
+    </div>
   }
 
   <main class="entry-shell">
-    <section class="entry-card" [class.entry-card-guarded]="!hasActiveWorkCenter()" aria-label="Formulario de registro de jornada">
-      <div class="entry-card-header">
-        <div class="entry-title-block">
-          <h1 [class.user-title]="hasUserName()">{{ greetingTitle() }}</h1>
-          @if (hasMultipleWorkCenters()) {
-          <article class="active-work-center active-work-center-select" aria-label="Centro de trabajo activo">
-            <ion-icon name="business-outline" aria-hidden="true"></ion-icon>
-            <app-work-center-selector
-              class="active-work-center-copy active-work-center-selector"
-              [selectedCenterId]="activeWorkCenterId()"
-              [selectedCenterName]="activeWorkCenterName()"
-              [workCenters]="workCenters()"
-              [disabled]="saving()"
-              [missing]="!hasActiveWorkCenter()"
-              (selectionChange)="onWorkCenterSelectionChange($event)"
-            />
-          </article>
-          } @else {
-          <article class="active-work-center" [class.active-work-center-missing]="!hasActiveWorkCenter()">
-            <ion-icon name="business-outline" aria-hidden="true"></ion-icon>
-            <div class="active-work-center-copy">
-              <p>Centro activo</p>
-              <strong>{{ activeWorkCenterName() }}</strong>
-            </div>
-          </article>
-          }
-        </div>
-      </div>
+    <h1>Registrar jornada</h1>
 
+    @if (hasMultipleWorkCenters()) {
+      <app-work-center-selector
+        [compact]="true"
+        [selectedCenterId]="activeWorkCenterId()"
+        [selectedCenterName]="activeWorkCenterName()"
+        [workCenters]="workCenters()"
+        [disabled]="saving()"
+        [missing]="!hasActiveWorkCenter()"
+        (selectionChange)="onWorkCenterSelectionChange($event)"
+      />
+    } @else {
+      <p class="page-center">{{ activeWorkCenterName() }}</p>
+    }
+
+    @if (summary(); as done) {
+      <section class="card saved" aria-labelledby="saved-title">
+        <span class="saved-mark" aria-hidden="true">
+          <ion-icon name="checkmark-outline"></ion-icon>
+        </span>
+        <h2 #savedHeading id="saved-title" tabindex="-1">Jornada guardada</h2>
+        <dl class="saved-times">
+          <dt>Entrada</dt>
+          <dd>{{ done.start.day }}</dd>
+          <dd class="saved-time">{{ done.start.time }}</dd>
+          <dt>Salida</dt>
+          <dd>{{ done.end.day }}</dd>
+          <dd class="saved-time">{{ done.end.time }}</dd>
+        </dl>
+        <div class="total">
+          <strong class="total-hours">{{ done.duration }}</strong>
+          <strong class="total-income">{{ done.income }}</strong>
+        </div>
+        <button type="button" class="secondary-button" (click)="startAnother()">
+          Registrar otra
+        </button>
+      </section>
+    } @else {
       @if (!hasActiveWorkCenter() && !centerGuardVisible() && !loadFailed()) {
-      <p class="center-guard-inline" aria-live="polite">
-        No tienes centro activo. Debes crear o seleccionar un centro antes de guardar jornadas.
-        <button type="button" (click)="goToSettings()">Ir a Ajustes</button>
-      </p>
+        <p class="center-guard-inline" aria-live="polite">
+          No tienes centro activo. Debes crear o seleccionar un centro antes de guardar jornadas.
+          <button type="button" (click)="goToSettings()">Ir a Ajustes</button>
+        </p>
       }
 
-      <form [formGroup]="form" class="entry-form" [class.entry-form-disabled]="!hasActiveWorkCenter()">
-        <div class="field-group">
-          <label for="start-picker-button">Fecha y Hora de Inicio</label>
+      <div class="entry-form">
+        <div class="card day-card">
           <button
-            id="start-picker-button"
             type="button"
-            class="field-item field-picker"
-            [class.field-error]="isControlInvalid('start')"
-            [disabled]="!hasActiveWorkCenter()"
-            (click)="openDateModal('start')"
+            class="day-step"
+            data-action="previous-day"
+            aria-label="Día anterior"
+            [disabled]="!hasActiveWorkCenter() || saving()"
+            (click)="stepDay(-1)"
           >
-            <span class="field-picker-label">{{ dateButtonLabel('start') }}</span>
-            <ion-icon name="calendar-outline" aria-hidden="true"></ion-icon>
+            <ion-icon name="chevron-back-outline" aria-hidden="true"></ion-icon>
+          </button>
+          <button
+            type="button"
+            class="day-pick"
+            aria-haspopup="dialog"
+            [attr.aria-label]="'Día de entrada: ' + dayLabel() + '. Cambiar'"
+            [disabled]="!hasActiveWorkCenter() || saving()"
+            (click)="openDateSheet()"
+          >
+            <span>Día de entrada</span>
+            <strong>{{ dayLabel() }}</strong>
+          </button>
+          <button
+            type="button"
+            class="day-step"
+            data-action="next-day"
+            aria-label="Día siguiente"
+            [disabled]="isLatestDay() || !hasActiveWorkCenter() || saving()"
+            (click)="stepDay(1)"
+          >
+            <ion-icon name="chevron-forward-outline" aria-hidden="true"></ion-icon>
           </button>
         </div>
-        @if (isControlInvalid('start')) {
-        <p class="error-note">Ingresa una fecha y hora de inicio válida.</p>
-        }
 
-        <div class="field-group">
-          <label for="end-picker-button">Fecha y Hora de Fin</label>
+        <div class="tiles">
           <button
-            id="end-picker-button"
             type="button"
-            class="field-item field-picker"
-            [class.field-error]="isControlInvalid('end')"
-            [disabled]="!hasActiveWorkCenter()"
-            (click)="openDateModal('end')"
+            class="tile"
+            data-field="start"
+            aria-haspopup="dialog"
+            [disabled]="!hasActiveWorkCenter() || saving()"
+            (click)="openTimeSheet('start')"
           >
-            <span class="field-picker-label">{{ dateButtonLabel('end') }}</span>
-            <ion-icon name="calendar-outline" aria-hidden="true"></ion-icon>
+            <span class="tile-name">Entrada</span>
+            <strong>{{ start() }}</strong>
+            <span class="tile-day">{{ startDayLabel() }}</span>
+          </button>
+          <button
+            type="button"
+            class="tile"
+            data-field="end"
+            aria-haspopup="dialog"
+            [class.overnight]="overnight()"
+            [disabled]="!hasActiveWorkCenter() || saving()"
+            (click)="openTimeSheet('end')"
+          >
+            <span class="tile-name">Salida</span>
+            <strong>{{ end() }}</strong>
+            <span class="tile-day">{{ endDayLabel() }}</span>
           </button>
         </div>
-        @if (isControlInvalid('end')) {
-        <p class="error-note">Ingresa una fecha y hora de salida válida.</p>
-        }
 
-        <div class="field-group">
-          <label for="hourly-rate-input">Tarifa por Hora ($/hr)</label>
-          <div class="field-item" [class.field-error]="isControlInvalid('hourlyRate')">
-            <input
-              id="hourly-rate-input"
-              type="number"
-              min="0"
-              step="0.01"
-              formControlName="hourlyRate"
-              [disabled]="!hasActiveWorkCenter()"
-            />
+        <p
+          class="note"
+          aria-live="polite"
+          [class.note-strong]="overnight()"
+          [class.note-error]="timesInvalid()"
+        >
+          {{ note() }}
+        </p>
+
+        <div class="card rate-card">
+          <div class="rate-row">
+            <label for="hourly-rate-input">
+              Tarifa por hora
+              <span id="hourly-rate-note" [class.note-error]="rateInvalid()">{{ rateNote() }}</span>
+            </label>
+            <span class="rate-field">
+              $
+              <input
+                id="hourly-rate-input"
+                type="text"
+                inputmode="decimal"
+                autocomplete="off"
+                aria-describedby="hourly-rate-note"
+                [attr.aria-invalid]="rateInvalid()"
+                [value]="rate()"
+                [disabled]="!hasActiveWorkCenter() || saving()"
+                (input)="onRateInput($event)"
+              />
+            </span>
+          </div>
+          <div class="total" role="status">
+            <strong class="total-hours">{{ duration() }}</strong>
+            <strong class="total-income">{{ income() }}</strong>
           </div>
         </div>
-        @if (isControlInvalid('hourlyRate')) {
-        <p class="error-note">La tarifa por hora debe ser numerica y positiva.</p>
-        }
-
-        @if (form.errors?.['range']) {
-        <p class="error-note">La fecha y hora de salida debe ser posterior a la de entrada.</p>
-        }
-
-        <article class="summary-box" role="status" aria-live="polite">
-          <p>Horas Calculadas: {{ formatHours(durationPreview()) }}</p>
-          <p>Ganancias Estimadas: {{ formatCurrency(estimatedIncome()) }}</p>
-        </article>
-
-        @if (lastSessionHours() !== null && lastSessionIncome() !== null) {
-        <article class="last-saved" aria-live="polite">
-          <p>Última sesión guardada</p>
-          <span>{{ formatHours(lastSessionHours()) }} - {{ formatCurrency(lastSessionIncome()) }}</span>
-        </article>
-        }
 
         @if (errorMessage()) {
-        <p class="error-message">{{ errorMessage() }}</p>
+          <p class="error-message" role="alert">{{ errorMessage() }}</p>
         }
 
         <button
           type="button"
-          class="save-button"
-          [disabled]="saving() || (!hasActiveWorkCenter() && !needsReload())"
+          class="primary-button"
+          [disabled]="saveDisabled()"
           (click)="saveSession()"
         >
-          {{ saving() ? 'Guardando...' : needsReload() ? 'Reintentar' : 'Guardar sesión' }}
+          {{ saving() ? 'Guardando…' : needsReload() ? 'Reintentar' : 'Guardar jornada' }}
         </button>
-      </form>
-    </section>
+      </div>
+    }
   </main>
 </ion-content>
 
 <ion-modal
-  cssClass="entry-datetime-modal"
-  [isOpen]="startModalOpen()"
-  [keepContentsMounted]="true"
-  (didDismiss)="closeDateModal('start')"
+  cssClass="history-sheet"
+  aria-label="Fecha de la jornada"
+  [isOpen]="dateSheetOpen()"
+  (didDismiss)="dateSheetOpen.set(false)"
 >
   <ng-template>
-    <ion-header class="picker-header">
-      <ion-toolbar>
-        <ion-title>Inicio de jornada</ion-title>
-      </ion-toolbar>
-    </ion-header>
-
-    <ion-content>
-      <ion-datetime
-        id="start-datetime"
-        presentation="date-time"
-        locale="es-ES"
-        hourCycle="h23"
-        [showDefaultTimeLabel]="false"
-        [value]="draftStart()"
-        (ionChange)="onDateSelection('start', $event.detail.value)"
-      >
-        <span slot="time-label" class="picker-time-slot">Hora entrada</span>
-      </ion-datetime>
-
-      <div class="picker-actions">
-        <button type="button" class="picker-cancel" (click)="closeDateModal('start')">Cancelar</button>
-        <button type="button" class="picker-apply" (click)="applyDateSelection('start')">Aplicar</button>
+    <div class="history-sheet-body">
+      <div class="sheet-head">
+        <h2>Fecha de la jornada</h2>
+        <button
+          type="button"
+          class="sheet-close"
+          aria-label="Cerrar"
+          (click)="dateSheetOpen.set(false)"
+        >
+          <ion-icon name="close-outline" aria-hidden="true"></ion-icon>
+        </button>
       </div>
-    </ion-content>
+      <app-history-calendar
+        mode="days"
+        [year]="visibleMonth().getFullYear()"
+        [month]="visibleMonth().getMonth()"
+        [picked]="[day()]"
+        [maxDate]="today()"
+        (dayPick)="pickDay($event)"
+        (monthStep)="stepMonth($event)"
+      />
+    </div>
   </ng-template>
 </ion-modal>
 
 <ion-modal
-  cssClass="entry-datetime-modal"
-  [isOpen]="endModalOpen()"
-  [keepContentsMounted]="true"
-  (didDismiss)="closeDateModal('end')"
+  cssClass="history-sheet"
+  [attr.aria-label]="timeSheetTitle()"
+  [isOpen]="timeSheetOpen()"
+  (didDismiss)="timeSheetOpen.set(false)"
 >
   <ng-template>
-    <ion-header class="picker-header">
-      <ion-toolbar>
-        <ion-title>Fin de jornada</ion-title>
-      </ion-toolbar>
-    </ion-header>
-
-    <ion-content>
-      <ion-datetime
-        id="end-datetime"
-        presentation="date-time"
-        locale="es-ES"
-        hourCycle="h23"
-        [showDefaultTimeLabel]="false"
-        [value]="draftEnd()"
-        (ionChange)="onDateSelection('end', $event.detail.value)"
-      >
-        <span slot="time-label" class="picker-time-slot">Hora salida</span>
-      </ion-datetime>
-
-      <div class="picker-actions">
-        <button type="button" class="picker-cancel" (click)="closeDateModal('end')">Cancelar</button>
-        <button type="button" class="picker-apply" (click)="applyDateSelection('end')">Aplicar</button>
+    <div class="history-sheet-body">
+      <div class="sheet-head">
+        <h2>{{ timeSheetTitle() }}</h2>
+        <button
+          type="button"
+          class="sheet-close"
+          aria-label="Cerrar"
+          (click)="timeSheetOpen.set(false)"
+        >
+          <ion-icon name="close-outline" aria-hidden="true"></ion-icon>
+        </button>
       </div>
-    </ion-content>
+      <ion-datetime
+        presentation="time"
+        hourCycle="h23"
+        locale="es-ES"
+        [preferWheel]="true"
+        [value]="timeValue()"
+        (ionChange)="onTimeChange($event.detail.value)"
+      />
+      <div class="draft" aria-live="polite" [class.draft-highlight]="draftPreview().highlight">
+        <strong>{{ draftPreview().heading }}</strong>
+        <span>{{ draftPreview().info }}</span>
+      </div>
+      <button
+        type="button"
+        class="sheet-button sheet-button-primary"
+        data-action="apply"
+        (click)="applyTime()"
+      >
+        Aplicar
+      </button>
+    </div>
   </ng-template>
 </ion-modal>
-
-<ion-toast
-  [isOpen]="toastOpen()"
-  [message]="toastMessage()"
-  [duration]="2200"
-  position="bottom"
-  color="secondary"
-  (didDismiss)="toastOpen.set(false)"
-  aria-live="polite"
-></ion-toast>

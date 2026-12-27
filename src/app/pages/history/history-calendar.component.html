@@ -1,7 +1,7 @@
 <div class="calendar-head">
   <button type="button" class="calendar-step" aria-label="Mes anterior" (click)="monthStep.emit(-1)">‹</button>
   <strong aria-live="polite">{{ title() }}</strong>
-  <button type="button" class="calendar-step" aria-label="Mes siguiente" (click)="monthStep.emit(1)">›</button>
+  <button type="button" class="calendar-step" aria-label="Mes siguiente" [disabled]="isLastMonth()" (click)="monthStep.emit(1)">›</button>
 </div>
 
 <div class="calendar-grid">
@@ -16,6 +16,7 @@
         [class.selected]="cell.selected"
         [class.between]="cell.between"
         [class.worked]="cell.worked"
+        [disabled]="cell.disabled"
         [attr.data-date]="cell.key"
         [attr.aria-label]="cell.label"
         [attr.aria-pressed]="cell.selected"
