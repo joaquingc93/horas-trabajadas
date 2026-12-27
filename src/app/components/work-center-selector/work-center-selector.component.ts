@@ -10,7 +10,8 @@ let nextSelectorId = 0;
   imports: [CommonModule],
   templateUrl: './work-center-selector.component.html',
   styleUrl: './work-center-selector.component.css',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '[class.compact]': 'compact()' }
 })
 export class WorkCenterSelectorComponent {
   readonly label = input('Centro activo');
@@ -19,6 +20,8 @@ export class WorkCenterSelectorComponent {
   readonly workCenters = input<readonly WorkCenter[]>([]);
   readonly disabled = input(false);
   readonly missing = input(false);
+  /** Plain text trigger, for pages that show the center as a secondary line. */
+  readonly compact = input(false);
   readonly selectionChange = output<string>();
 
   protected readonly isOpen = signal(false);

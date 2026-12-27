@@ -1,0 +1,31 @@
+<div class="calendar-head">
+  <button type="button" class="calendar-step" aria-label="Mes anterior" (click)="monthStep.emit(-1)">‹</button>
+  <strong aria-live="polite">{{ title() }}</strong>
+  <button type="button" class="calendar-step" aria-label="Mes siguiente" (click)="monthStep.emit(1)">›</button>
+</div>
+
+<div class="calendar-grid">
+  @for (weekday of weekdays; track $index) {
+    <span class="calendar-weekday" aria-hidden="true">{{ weekday }}</span>
+  }
+  @for (cell of cells(); track cell.id) {
+    @if (cell.key) {
+      <button
+        type="button"
+        class="calendar-day"
+        [class.selected]="cell.selected"
+        [class.between]="cell.between"
+        [class.worked]="cell.worked"
+        [attr.data-date]="cell.key"
+        [attr.aria-label]="cell.label"
+        [attr.aria-pressed]="cell.selected"
+        (click)="dayPick.emit(cell.key)"
+      >
+        <span>{{ cell.day }}</span>
+        <span class="calendar-dot" aria-hidden="true"></span>
+      </button>
+    } @else {
+      <span></span>
+    }
+  }
+</div>

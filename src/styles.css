@@ -187,578 +187,251 @@ html.theme-dark ion-modal.entry-datetime-modal .picker-apply {
   color: #0b1020;
 }
 
-ion-modal.history-edit-modal {
-  --width: min(540px, calc(100vw - 24px));
+/* History page and its bottom sheets. */
+app-history-page,
+ion-modal.history-sheet {
+  --h-bg: #f2f2f7;
+  --h-sf: #ffffff;
+  --h-bd: #dfe0ea;
+  --h-tx: #111827;
+  --h-mu: #5b6270;
+  --h-ac: #6d28d9;
+  --h-soft: #e7dcfc;
+  --h-dg: #b91c1c;
 }
 
-ion-modal.history-edit-modal ion-content {
-  --background: var(--app-modal-bg);
-  --color: var(--app-text);
+.theme-dark app-history-page,
+.theme-dark ion-modal.history-sheet {
+  --h-bg: #0e111a;
+  --h-sf: #1a2030;
+  --h-bd: #2d3448;
+  --h-tx: #f8fafc;
+  --h-mu: #a8afbf;
+  --h-ac: #c4a1ff;
+  --h-soft: #33264f;
+  --h-dg: #fca5a5;
 }
 
-ion-modal.history-edit-modal .edit-header ion-toolbar {
-  --background: var(--app-modal-bg);
-  --border-width: 0 0 1px;
-  --border-color: rgba(139, 92, 246, 0.16);
-  --color: var(--app-text);
-  --min-height: 56px;
-  padding-inline: 6px;
+ion-modal.history-sheet {
+  --width: 100%;
+  --max-width: 520px;
+  --height: auto;
+  --max-height: 92%;
+  --border-radius: 24px 24px 0 0;
+  --background: var(--h-sf);
+  --backdrop-opacity: 0.62;
+  align-items: flex-end;
 }
 
-ion-modal.history-edit-modal .edit-header ion-title {
-  font-size: 17px;
-  font-weight: 700;
-  color: var(--app-text);
+.history-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 92vh;
+  overflow-y: auto;
+  padding: 20px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+  background: var(--h-sf);
+  color: var(--h-tx);
+  font-family: Roboto, 'Segoe UI', sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 
-ion-modal.history-edit-modal .edit-form {
-  display: grid;
-  gap: 12px;
-  padding: 16px;
-  background: var(--app-modal-bg);
+.history-sheet-body > * {
+  flex-shrink: 0;
 }
 
-ion-modal.history-edit-modal .edit-field {
-  display: grid;
-  gap: 6px;
+.history-sheet-body h2,
+.history-sheet-body p {
+  margin: 0;
 }
 
-ion-modal.history-edit-modal .edit-field label {
-  font-size: 13px;
-  color: var(--app-muted);
-  font-weight: 600;
+.history-sheet-body button {
+  font: inherit;
+  cursor: pointer;
 }
 
-ion-modal.history-edit-modal .edit-field input {
-  width: 100%;
-  height: 44px;
-  border-radius: 10px;
-  border: 1px solid var(--app-border);
-  background: var(--app-input-bg);
-  color: var(--app-text);
-  padding: 0 12px;
-  font-size: 14px;
-  transition:
-    border-color 0.2s ease,
-    box-shadow 0.2s ease,
-    background-color 0.2s ease;
+.history-sheet-body button:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
-ion-modal.history-edit-modal .edit-picker-button {
-  width: 100%;
-  height: 52px;
-  border: 1px solid rgba(139, 92, 246, 0.28);
-  border-radius: 12px;
-  background: #ffffff;
-  color: #6b7280;
+.history-sheet-body :is(.sheet-close, .sheet-segment button, .sheet-button, .sheet-option, .sheet-field, input):focus-visible {
+  outline: 2px solid var(--h-ac);
+  outline-offset: 2px;
+}
+
+.history-sheet-body .sheet-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 0 14px;
+}
+
+.history-sheet-body .sheet-head h2 {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.history-sheet-body .sheet-close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -6px -8px -6px 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--h-mu);
+  font-size: 22px;
+}
+
+.history-sheet-body .sheet-segment {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--h-bg);
+}
+
+.history-sheet-body .sheet-segment button {
+  min-height: 44px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--h-mu);
   font-size: 15px;
+  font-weight: 500;
+}
+
+.history-sheet-body .sheet-segment button[aria-pressed='true'] {
+  background: var(--h-soft);
+  color: var(--h-tx);
+}
+
+.history-sheet-body .sheet-hint {
+  color: var(--h-mu);
+  font-size: 14px;
+}
+
+.history-sheet-body .sheet-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.history-sheet-body .sheet-actions-weighted {
+  grid-template-columns: 1fr 2fr;
+}
+
+.history-sheet-body .sheet-button {
+  min-height: 48px;
+  border: 1px solid var(--h-bd);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--h-tx);
+  font-weight: 500;
+}
+
+.history-sheet-body .sheet-button-primary {
+  border-color: #7b50d9;
+  background: #7b50d9;
+  color: #ffffff;
+}
+
+.history-sheet-body .sheet-button-danger {
+  border-color: #b91c1c;
+  background: #b91c1c;
+  color: #ffffff;
+}
+
+.history-sheet-body .sheet-button-link {
+  border: 0;
+  color: var(--h-dg);
+}
+
+.history-sheet-body .sheet-option {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 64px;
+  padding: 0 16px;
+  border: 1px solid var(--h-bd);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--h-tx);
   text-align: left;
 }
 
-ion-modal.history-edit-modal .edit-picker-button ion-icon {
-  color: var(--app-accent);
-  font-size: 18px;
-  pointer-events: none;
-}
-
-ion-modal.history-edit-modal .edit-picker-button:focus-visible {
-  outline: none;
-  border-color: var(--app-border-strong);
-  box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.2);
-}
-
-ion-modal.history-edit-modal .edit-field input:focus-visible {
-  outline: none;
-  border-color: var(--app-border-strong);
-  box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.2);
-}
-
-ion-modal.history-edit-modal .edit-error,
-ion-modal.history-delete-modal .delete-error {
-  margin: 0;
-  border: 1px solid rgba(239, 68, 68, 0.35);
-  border-radius: 12px;
-  background: rgba(254, 226, 226, 0.8);
-  color: #991b1b;
-  padding: 10px 12px;
+.history-sheet-body .sheet-option span {
+  color: var(--h-mu);
   font-size: 14px;
 }
 
-ion-modal.history-edit-modal .edit-actions {
-  margin-top: 6px;
+.history-sheet-body .sheet-fields {
+  border: 1px solid var(--h-bd);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.history-sheet-body .sheet-field {
   display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding-top: 10px;
-  border-top: 1px solid rgba(139, 92, 246, 0.18);
-}
-
-ion-modal.history-edit-modal .edit-actions button {
-  border: 0;
-  border-radius: 10px;
-  height: 38px;
-  padding: 0 14px;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-ion-modal.history-edit-modal .edit-cancel {
-  background: color-mix(in srgb, var(--app-accent) 14%, #ffffff);
-  color: color-mix(in srgb, var(--app-accent) 70%, #2f185c);
-}
-
-ion-modal.history-edit-modal .edit-save {
-  background: var(--app-accent);
-  color: #ffffff;
-  box-shadow: 0 8px 16px rgba(124, 58, 237, 0.32);
-}
-
-ion-modal.history-edit-modal .edit-save:disabled {
-  opacity: 0.6;
-}
-
-body.theme-dark ion-modal.history-edit-modal .edit-header ion-toolbar,
-html.theme-dark ion-modal.history-edit-modal .edit-header ion-toolbar {
-  --background: linear-gradient(180deg, #171a27 0%, #121522 100%);
-  --border-color: rgba(192, 132, 252, 0.26);
-}
-
-body.theme-dark ion-modal.history-edit-modal .edit-header ion-title,
-html.theme-dark ion-modal.history-edit-modal .edit-header ion-title {
-  color: #f8fafc;
-}
-
-body.theme-dark ion-modal.history-edit-modal .edit-form,
-html.theme-dark ion-modal.history-edit-modal .edit-form {
-  background: linear-gradient(180deg, #121522 0%, #0f111a 100%);
-}
-
-body.theme-dark ion-modal.history-edit-modal .edit-field label,
-html.theme-dark ion-modal.history-edit-modal .edit-field label {
-  color: #cbd5e1;
-}
-
-body.theme-dark ion-modal.history-edit-modal .edit-error,
-html.theme-dark ion-modal.history-edit-modal .edit-error,
-body.theme-dark ion-modal.history-delete-modal .delete-error,
-html.theme-dark ion-modal.history-delete-modal .delete-error {
-  border-color: rgba(248, 113, 113, 0.45);
-  background: rgba(127, 29, 29, 0.35);
-  color: #fecaca;
-}
-
-body.theme-dark ion-modal.history-edit-modal .edit-field input,
-html.theme-dark ion-modal.history-edit-modal .edit-field input {
-  border-color: rgba(168, 85, 247, 0.34);
-  background: #171b2a;
-  color: #f8fafc;
-  box-shadow: inset 0 1px 0 rgba(248, 250, 252, 0.04);
-}
-
-body.theme-dark ion-modal.history-edit-modal .edit-field input:focus-visible,
-html.theme-dark ion-modal.history-edit-modal .edit-field input:focus-visible {
-  border-color: #c084fc;
-  box-shadow:
-    0 0 0 2px rgba(168, 85, 247, 0.26),
-    0 0 0 1px rgba(196, 181, 253, 0.24) inset;
-}
-
-body.theme-dark ion-modal.history-edit-modal .edit-picker-button,
-html.theme-dark ion-modal.history-edit-modal .edit-picker-button {
-  border-color: rgba(168, 85, 247, 0.34);
-  background: #171b2a;
-  color: #f8fafc;
-  box-shadow: inset 0 1px 0 rgba(248, 250, 252, 0.04);
-}
-
-body.theme-dark ion-modal.history-edit-modal .edit-picker-button ion-icon,
-html.theme-dark ion-modal.history-edit-modal .edit-picker-button ion-icon {
-  color: #a78bfa;
-}
-
-body.theme-dark ion-modal.history-edit-modal .edit-picker-button:focus-visible,
-html.theme-dark ion-modal.history-edit-modal .edit-picker-button:focus-visible {
-  border-color: #c084fc;
-  box-shadow:
-    0 0 0 2px rgba(168, 85, 247, 0.26),
-    0 0 0 1px rgba(196, 181, 253, 0.24) inset;
-}
-
-body.theme-dark ion-modal.history-edit-modal .edit-cancel,
-html.theme-dark ion-modal.history-edit-modal .edit-cancel {
-  background: #2b3348;
-  border: 1px solid rgba(168, 85, 247, 0.28);
-  color: #ddd6fe;
-}
-
-body.theme-dark ion-modal.history-edit-modal .edit-actions,
-html.theme-dark ion-modal.history-edit-modal .edit-actions {
-  border-top-color: rgba(192, 132, 252, 0.22);
-}
-
-body.theme-dark ion-modal.history-edit-modal .edit-save,
-html.theme-dark ion-modal.history-edit-modal .edit-save {
-  background: linear-gradient(135deg, #c084fc 0%, #a855f7 48%, #7c3aed 100%);
-  color: #0b1020;
-  box-shadow: 0 10px 18px rgba(124, 58, 237, 0.38);
-}
-
-body.theme-dark ion-modal.history-edit-modal .edit-save:disabled,
-html.theme-dark ion-modal.history-edit-modal .edit-save:disabled {
-  background: #4c3a72;
-  color: #ddd6fe;
-}
-
-ion-modal.history-delete-modal {
-  --width: min(440px, calc(100vw - 24px));
-}
-
-ion-modal.history-delete-modal ion-content {
-  --background: var(--app-modal-bg);
-  --color: var(--app-text);
-}
-
-ion-modal.history-delete-modal .delete-header ion-toolbar {
-  --background: var(--app-modal-bg);
-  --border-width: 0 0 1px;
-  --border-color: rgba(239, 68, 68, 0.22);
-  --color: var(--app-text);
-  --min-height: 56px;
-}
-
-ion-modal.history-delete-modal .delete-header ion-title {
-  color: var(--app-text);
-  font-size: 17px;
-  font-weight: 700;
-}
-
-ion-modal.history-delete-modal .delete-body {
-  display: grid;
-  gap: 10px;
-  padding: 18px 16px 16px;
-  background: var(--app-modal-bg);
-}
-
-ion-modal.history-delete-modal .delete-message {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--app-text);
-}
-
-ion-modal.history-delete-modal .delete-summary {
-  margin: 0;
-  border: 1px solid rgba(124, 58, 237, 0.28);
-  border-radius: 10px;
-  background: rgba(124, 58, 237, 0.08);
-  color: var(--app-text);
-  font-size: 13px;
-  font-weight: 600;
-  padding: 8px 10px;
-}
-
-ion-modal.history-delete-modal .delete-note {
-  margin: 0;
-  font-size: 13px;
-  color: var(--app-muted);
-}
-
-ion-modal.history-delete-modal .delete-acknowledge {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  border: 1px solid rgba(124, 58, 237, 0.22);
-  border-radius: 10px;
-  background: rgba(124, 58, 237, 0.05);
-  padding: 10px;
-}
-
-ion-modal.history-delete-modal .delete-acknowledge input {
-  width: 16px;
-  height: 16px;
-  margin-top: 1px;
-  accent-color: #dc2626;
-}
-
-ion-modal.history-delete-modal .delete-acknowledge span {
-  font-size: 13px;
-  line-height: 1.35;
-  color: var(--app-text);
-}
-
-ion-modal.history-delete-modal .delete-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-ion-modal.history-delete-modal .delete-actions button {
-  border: 0;
-  border-radius: 10px;
-  height: 38px;
-  padding: 0 14px;
-  font-size: 14px;
-  font-weight: 700;
-}
-
-ion-modal.history-delete-modal .delete-cancel-action {
-  background: #ebe5fa;
-  color: #5b21b6;
-}
-
-ion-modal.history-delete-modal .delete-confirm-action {
-  background: #dc2626;
-  color: #ffffff;
-  box-shadow: 0 8px 16px rgba(220, 38, 38, 0.28);
-}
-
-ion-modal.history-delete-modal .delete-actions button:disabled {
-  opacity: 0.65;
-}
-
-body.theme-dark ion-modal.history-delete-modal .delete-header ion-toolbar,
-html.theme-dark ion-modal.history-delete-modal .delete-header ion-toolbar {
-  --background: linear-gradient(180deg, #171a27 0%, #121522 100%);
-  --border-color: rgba(248, 113, 113, 0.3);
-}
-
-body.theme-dark ion-modal.history-delete-modal .delete-header ion-title,
-html.theme-dark ion-modal.history-delete-modal .delete-header ion-title {
-  color: #f8fafc;
-}
-
-body.theme-dark ion-modal.history-delete-modal .delete-body,
-html.theme-dark ion-modal.history-delete-modal .delete-body {
-  background: linear-gradient(180deg, #121522 0%, #0f111a 100%);
-}
-
-body.theme-dark ion-modal.history-delete-modal .delete-message,
-html.theme-dark ion-modal.history-delete-modal .delete-message {
-  color: #f8fafc;
-}
-
-body.theme-dark ion-modal.history-delete-modal .delete-summary,
-html.theme-dark ion-modal.history-delete-modal .delete-summary {
-  border-color: rgba(248, 113, 113, 0.34);
-  background: rgba(127, 29, 29, 0.24);
-  color: #fee2e2;
-}
-
-body.theme-dark ion-modal.history-delete-modal .delete-note,
-html.theme-dark ion-modal.history-delete-modal .delete-note {
-  color: #cbd5e1;
-}
-
-body.theme-dark ion-modal.history-delete-modal .delete-acknowledge,
-html.theme-dark ion-modal.history-delete-modal .delete-acknowledge {
-  border-color: rgba(248, 113, 113, 0.34);
-  background: rgba(127, 29, 29, 0.2);
-}
-
-body.theme-dark ion-modal.history-delete-modal .delete-acknowledge span,
-html.theme-dark ion-modal.history-delete-modal .delete-acknowledge span {
-  color: #fee2e2;
-}
-
-body.theme-dark ion-modal.history-delete-modal .delete-cancel-action,
-html.theme-dark ion-modal.history-delete-modal .delete-cancel-action {
-  background: #2b3348;
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  color: #e2e8f0;
-}
-
-body.theme-dark ion-modal.history-delete-modal .delete-confirm-action,
-html.theme-dark ion-modal.history-delete-modal .delete-confirm-action {
-  background: linear-gradient(135deg, #f87171 0%, #ef4444 45%, #dc2626 100%);
-  color: #12090a;
-  box-shadow: 0 10px 18px rgba(239, 68, 68, 0.28);
-}
-
-ion-modal.history-filter-modal {
-  --width: min(460px, calc(100vw - 24px));
-}
-
-ion-modal.history-filter-modal ion-content {
-  --background: var(--app-modal-bg);
-  --color: var(--app-text);
-}
-
-ion-modal.history-filter-modal .filter-header ion-toolbar {
-  --background: var(--app-modal-bg);
-  --border-width: 0 0 1px;
-  --border-color: rgba(139, 92, 246, 0.18);
-  --color: var(--app-text);
-  --min-height: 56px;
-}
-
-ion-modal.history-filter-modal .filter-header ion-title {
-  color: var(--app-text);
-  font-size: 17px;
-  font-weight: 700;
-}
-
-ion-modal.history-filter-modal ion-datetime {
-  --background: var(--app-modal-bg);
-  --calendar-day-color: var(--app-text);
-  --calendar-day-color-disabled: #9ca3af;
-  --calendar-day-color-today: var(--app-accent);
-  --calendar-day-background-today: rgba(124, 58, 237, 0.2);
-  --calendar-day-color-active: #ffffff;
-  --calendar-day-background-active: var(--app-accent);
-  --wheel-highlight-background: rgba(124, 58, 237, 0.2);
-  --wheel-fade-background-rgb: 242, 243, 251;
-  margin: 10px 12px 0;
-  border: 1px solid rgba(139, 92, 246, 0.32);
-  border-radius: 16px;
-  color: var(--app-text);
-}
-
-ion-modal.history-filter-modal .worked-date-calendar-legend {
-  width: fit-content;
-  max-width: calc(100% - 48px);
-  margin: 8px 24px 4px auto;
-  border: 1px solid rgba(139, 92, 246, 0.18);
-  border-radius: 999px;
-  background: rgba(250, 247, 255, 0.96);
-  color: #5b21b6;
-  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  box-shadow: 0 8px 18px rgba(76, 29, 149, 0.08);
-}
-
-ion-modal.history-filter-modal .worked-date-calendar-legend p {
-  margin: 0;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.01em;
-  line-height: 1.2;
-}
-
-ion-modal.history-filter-modal .worked-date-calendar-swatch {
-  width: 12px;
-  height: 12px;
-  border: 1px solid #a78bfa;
-  border-radius: 999px;
-  background: #ddd6fe;
-  box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.14);
-  flex: 0 0 auto;
-}
-
-ion-modal.history-filter-modal .filter-time-slot {
-  color: #5b21b6;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-}
-
-ion-modal.history-filter-modal .filter-modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 12px 16px 16px;
-  border-top: 1px solid rgba(139, 92, 246, 0.2);
-  background: var(--app-modal-bg);
-}
-
-ion-modal.history-filter-modal .filter-modal-actions button {
+  justify-content: space-between;
+  gap: 4px 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 0 16px;
   border: 0;
+  border-bottom: 1px solid var(--h-bd);
+  background: transparent;
+  color: var(--h-tx);
+}
+
+.history-sheet-body .sheet-field:last-child {
+  border-bottom: 0;
+}
+
+.history-sheet-body .sheet-field:focus-visible {
+  outline-offset: -2px;
+}
+
+.history-sheet-body .sheet-field span,
+.history-sheet-body .sheet-total span {
+  color: var(--h-mu);
+}
+
+.history-sheet-body .sheet-field strong {
+  font-weight: 500;
+}
+
+.history-sheet-body .sheet-field input {
+  width: 110px;
+  height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--h-bd);
   border-radius: 10px;
-  min-width: 94px;
-  height: 38px;
-  padding: 0 12px;
+  background: var(--h-bg);
+  color: var(--h-tx);
+  font: inherit;
+  text-align: right;
+}
+
+.history-sheet-body .sheet-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 0 16px;
+}
+
+.history-sheet-body .sheet-total strong {
+  font-size: 20px;
+}
+
+.history-sheet-body .sheet-error {
+  padding: 10px 12px;
+  border: 1px solid var(--h-dg);
+  border-radius: 12px;
+  color: var(--h-dg);
   font-size: 14px;
-  font-weight: 700;
-}
-
-ion-modal.history-filter-modal .filter-modal-clear {
-  background: #f3f4f6;
-  color: #374151;
-}
-
-ion-modal.history-filter-modal .filter-modal-cancel {
-  background: #ebe5fa;
-  color: #5b21b6;
-}
-
-ion-modal.history-filter-modal .filter-modal-apply {
-  background: var(--app-accent);
-  color: #ffffff;
-  box-shadow: 0 8px 16px rgba(124, 58, 237, 0.3);
-}
-
-body.theme-dark ion-modal.history-filter-modal .filter-header ion-toolbar,
-html.theme-dark ion-modal.history-filter-modal .filter-header ion-toolbar {
-  --background: linear-gradient(180deg, #171a27 0%, #121522 100%);
-  --border-color: rgba(192, 132, 252, 0.26);
-}
-
-body.theme-dark ion-modal.history-filter-modal .filter-header ion-title,
-html.theme-dark ion-modal.history-filter-modal .filter-header ion-title {
-  color: #f8fafc;
-}
-
-body.theme-dark ion-modal.history-filter-modal ion-datetime,
-html.theme-dark ion-modal.history-filter-modal ion-datetime {
-  --calendar-day-color: #e5e7eb;
-  --calendar-day-color-disabled: #6b7280;
-  --calendar-day-color-today: #c4b5fd;
-  --calendar-day-background-today: rgba(196, 181, 253, 0.24);
-  --calendar-day-color-active: #0b1020;
-  --calendar-day-background-active: #c4b5fd;
-  --wheel-highlight-background: rgba(192, 132, 252, 0.2);
-  --wheel-fade-background-rgb: 15, 17, 25;
-  border-color: rgba(192, 132, 252, 0.34);
-}
-
-body.theme-dark ion-modal.history-filter-modal .worked-date-calendar-legend,
-html.theme-dark ion-modal.history-filter-modal .worked-date-calendar-legend {
-  border-color: rgba(192, 132, 252, 0.24);
-  background: rgba(29, 34, 50, 0.86);
-  color: #ddd6fe;
-  box-shadow: none;
-}
-
-body.theme-dark ion-modal.history-filter-modal .worked-date-calendar-swatch,
-html.theme-dark ion-modal.history-filter-modal .worked-date-calendar-swatch {
-  border-color: #c4b5fd;
-  background: #8b5cf6;
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.18);
-}
-
-body.theme-dark ion-modal.history-filter-modal .filter-time-slot,
-html.theme-dark ion-modal.history-filter-modal .filter-time-slot {
-  color: #ddd6fe;
-}
-
-body.theme-dark ion-modal.history-filter-modal .filter-modal-actions,
-html.theme-dark ion-modal.history-filter-modal .filter-modal-actions {
-  border-top-color: rgba(192, 132, 252, 0.22);
-  background: #111827;
-}
-
-body.theme-dark ion-modal.history-filter-modal .filter-modal-clear,
-html.theme-dark ion-modal.history-filter-modal .filter-modal-clear {
-  background: #293245;
-  color: #e2e8f0;
-}
-
-body.theme-dark ion-modal.history-filter-modal .filter-modal-cancel,
-html.theme-dark ion-modal.history-filter-modal .filter-modal-cancel {
-  background: #2b3348;
-  color: #ddd6fe;
-}
-
-body.theme-dark ion-modal.history-filter-modal .filter-modal-apply,
-html.theme-dark ion-modal.history-filter-modal .filter-modal-apply {
-  background: linear-gradient(135deg, #c084fc 0%, #a855f7 48%, #7c3aed 100%);
-  color: #0b1020;
 }
