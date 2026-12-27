@@ -21,14 +21,15 @@
 - [x] Unit tests
 - [x] Production build
 - [x] Browser, light and dark
-- [ ] Phone
+- [x] Phone
 
 ## Evidence
 - Commits: `b862246` (R1-R3), `427e773` (R4, R5).
 - 167 of 167 unit tests and the production build pass on the final code.
 - Headless Chrome, 384 and 320 wide, both themes: no horizontal overflow or exceptions. 20:00 to 00:30 entered with the wheel was stored with the right local times, 4.5 h and 114.75 at 25.5 per hour; the usual rate stayed at 20.
 - Change after review: while no day has been picked, typing overnight times moves the entry day to yesterday, unless a session already starts that day.
-- Not tested: phone (Back on the new sheets, touch on the wheel, keyboard over the sheets) and screen reader.
+- Phone (Galaxy A54, dark theme): the wheel turns with a finger; Back closes the time, date, center and rate sheets one at a time and discards the draft; the keyboard leaves the rate field, the center name and its save button visible. Stored data identical before and after.
+- Not tested: saving a session on the phone (checked in the browser only) and a screen reader.
 
 ## Next step
-Install on the phone and check the untested points, once the user agrees. Push and pull request are the user's decision.
+Push and pull request, when the user decides.
