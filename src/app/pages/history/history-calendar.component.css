@@ -1,0 +1,80 @@
+:host {
+  display: grid;
+  gap: 8px;
+}
+
+.calendar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.calendar-step {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--h-ac);
+  font-size: 22px;
+}
+
+/* Bleeds into the sheet padding so seven 44px targets fit on a 320px screen. */
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin: 0 -10px;
+  text-align: center;
+}
+
+.calendar-weekday {
+  color: var(--h-mu);
+  font-size: 13px;
+}
+
+.calendar-day {
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--h-tx);
+  font-size: 15px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+.calendar-day.between {
+  background: var(--h-soft);
+}
+
+.calendar-day.selected {
+  background: #7b50d9;
+  color: #ffffff;
+}
+
+.calendar-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+
+.worked .calendar-dot {
+  background: var(--h-ac);
+}
+
+.worked.selected .calendar-dot {
+  background: #ffffff;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--h-ac);
+  outline-offset: -2px;
+}
+
+.selected:focus-visible {
+  outline-color: var(--h-tx);
+}

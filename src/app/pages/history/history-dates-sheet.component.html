@@ -1,0 +1,33 @@
+<div class="history-sheet-body">
+  <div class="sheet-head">
+    <h2>Elegir fechas</h2>
+    <button type="button" class="sheet-close" aria-label="Cerrar" (click)="dismissed.emit()">✕</button>
+  </div>
+
+  <div class="sheet-segment" role="group" aria-label="Tipo de selección">
+    @for (option of modes; track option.id) {
+      <button type="button" [attr.aria-pressed]="mode() === option.id" (click)="setMode(option.id)">
+        {{ option.label }}
+      </button>
+    }
+  </div>
+
+  <app-history-calendar
+    [year]="visibleMonth().getFullYear()"
+    [month]="visibleMonth().getMonth()"
+    [mode]="mode()"
+    [picked]="picked()"
+    [workedDays]="workedDays()"
+    (dayPick)="onDayPick($event)"
+    (monthStep)="stepMonth($event)"
+  />
+
+  <p class="sheet-hint" aria-live="polite">{{ hint() }}</p>
+
+  <div class="sheet-actions sheet-actions-weighted">
+    <button type="button" class="sheet-button" data-action="clear" (click)="cleared.emit()">Limpiar</button>
+    <button type="button" class="sheet-button sheet-button-primary" data-action="apply" (click)="apply()">
+      Aplicar
+    </button>
+  </div>
+</div>

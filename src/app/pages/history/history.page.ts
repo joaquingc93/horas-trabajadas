@@ -1,5 +1,15 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  ElementRef,
+  computed,
+  effect,
+  inject,
+  signal,
+  viewChild
+} from '@angular/core';
 import {
   FormControl,
   FormGroup,
@@ -22,14 +32,10 @@ import {
 } from '@ionic/angular/standalone';
 import { addIcons } from 'ionicons';
 import {
-  businessOutline,
-  calendarOutline,
-  cashOutline,
-  createOutline,
-  documentTextOutline,
-  listOutline,
-  timeOutline,
-  trashOutline
+  chevronDownOutline,
+  chevronForwardOutline,
+  closeOutline,
+  shareOutline
 } from 'ionicons/icons';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -37,15 +43,24 @@ import * as XLSX from 'xlsx';
 
 import { WorkCenterSelectorComponent } from '../../components/work-center-selector/work-center-selector.component';
 import { buildExportSheet } from './history-export-sheet.util';
-import { normalizeFilterDateTimeValue, parseFilterDateTime } from './history-filter-datetime.util';
+import { parseFilterDateTime } from './history-filter-datetime.util';
 import { filterSessionsByStartDateRange } from './history-range-filter.util';
 import {
   extractLocalDateKey,
   filterSessionsBySpecificDates,
-  formatSelectedSpecificDates,
-  formatSpecificDateShort
+  formatSelectedSpecificDates
 } from './history-specific-date-filter.util';
+import { DateSelection, HistoryDatesSheetComponent } from './history-dates-sheet.component';
 import { HistorySortDirection, sortSessionsByStartDate } from './history-session-sort.util';
+import {
+  MONTH_NAMES,
+  MonthPeriod,
+  formatDuration,
+  formatShortDay,
+  groupSessionsByMonth,
+  monthPeriodRange,
+  toMinutes
+} from './history-view.util';
 import { WorkSession } from '../../models/work-session';
 import { PreferencesService } from '../../services/preferences.service';
 import { SessionsStoreService } from '../../services/sessions-store.service';
@@ -58,13 +73,13 @@ import {
 // Rejection message used by @capacitor/share on Android and iOS when the sheet is dismissed.
 const SHARE_CANCELED_MESSAGE = 'Share canceled';
 
-type HistoryFilterMode = 'range' | 'specific-dates';
-type WorkSessionDateHighlight = {
-  date: string;
-  textColor: string;
-  backgroundColor: string;
-  border: string;
-};
+const WEEKDAY_NAMES = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+
+type HistoryFilter =
+  | { kind: 'all' }
+  | { kind: MonthPeriod | 'range'; from: string; to: string }
+  | { kind: 'days'; days: string[] };
+type PeriodChip = 'all' | MonthPeriod;
 
 type EditFormGroup = FormGroup<{
   start: FormControl<string>;
@@ -78,6 +93,7 @@ type EditFormGroup = FormGroup<{
     CommonModule,
     ReactiveFormsModule,
     WorkCenterSelectorComponent,
+    HistoryDatesSheetComponent,
     IonContent,
     IonDatetime,
     IonHeader,
@@ -97,25 +113,21 @@ export class HistoryPage {
   private readonly sessionsStore = inject(SessionsStoreService);
   private actionMessageTimeoutId: ReturnType<typeof setTimeout> | null = null;
 
-  protected readonly filterFrom = signal('');
-  protected readonly filterTo = signal('');
-  protected readonly filterMode = signal<HistoryFilterMode>('range');
+  protected readonly periodChips: readonly { id: PeriodChip; label: string }[] = [
+    { id: 'all', label: 'Todo' },
+    { id: 'this-month', label: 'Este mes' },
+    { id: 'last-month', label: 'Mes pasado' }
+  ];
+  protected readonly filter = signal<HistoryFilter>({ kind: 'all' });
   protected readonly sortDirection = signal<HistorySortDirection>('desc');
-  protected readonly selectedSpecificDates = signal<string[]>([]);
-  protected readonly specificDateModalOpen = signal(false);
-  protected readonly specificDateDraft = signal<string[]>([]);
-  protected readonly filterFromModalOpen = signal(false);
-  protected readonly filterToModalOpen = signal(false);
-  protected readonly filterFromDraft = signal<string | null>(null);
-  protected readonly filterToDraft = signal<string | null>(null);
+  protected readonly datesSheetOpen = signal(false);
+  protected readonly exportSheetOpen = signal(false);
   protected readonly deletingId = signal<string | null>(null);
   protected readonly actionMessage = signal<string | null>(null);
   protected readonly exportingPdf = signal(false);
   protected readonly exportingExcel = signal(false);
-  protected readonly deleteModalOpen = signal(false);
-  protected readonly pendingDeleteSession = signal<WorkSession | null>(null);
-  protected readonly deleteAcknowledged = signal(false);
-  protected readonly deleteModalError = signal<string | null>(null);
+  protected readonly confirmingDelete = signal(false);
+  protected readonly deleteError = signal<string | null>(null);
   protected readonly editModalOpen = signal(false);
   protected readonly editingSessionId = signal<string | null>(null);
   protected readonly editStartModalOpen = signal(false);
@@ -124,6 +136,9 @@ export class HistoryPage {
   protected readonly editEndDraft = signal<string | null>(null);
   protected readonly savingEdit = signal(false);
   protected readonly editModalError = signal<string | null>(null);
+
+  protected readonly editBusy = computed(() => this.savingEdit() || this.deletingId() !== null);
+  private readonly cancelDeleteButton = viewChild<ElementRef<HTMLButtonElement>>('cancelDeleteButton');
 
   protected readonly editForm: EditFormGroup = this.fb.group({
     start: this.fb.control('', Validators.required),
@@ -143,35 +158,25 @@ export class HistoryPage {
   protected readonly sessionsByActiveCenter = computed(() =>
     this.sessions().filter((session) => session.workCenterId === this.activeWorkCenterId())
   );
-  protected readonly hasSelectedSpecificDates = computed(() => this.selectedSpecificDates().length > 0);
-  protected readonly selectedSpecificDatesSummary = computed(() => formatSelectedSpecificDates(this.selectedSpecificDates()));
-  protected readonly workSessionDateHighlights = computed<WorkSessionDateHighlight[]>(() => {
-    const workedDateKeys = new Set<string>();
-
-    this.sessionsByActiveCenter().forEach((session) => {
-      const dateKey = extractLocalDateKey(session.startIso);
-      if (dateKey !== null) {
-        workedDateKeys.add(dateKey);
-      }
-    });
-
-    return Array.from(workedDateKeys)
-      .sort()
-      .map((date) => ({
-        date,
-        textColor: '#4c1d95',
-        backgroundColor: '#ddd6fe',
-        border: '1px solid #a78bfa'
-      }));
-  });
+  protected readonly workedDays = computed<ReadonlySet<string>>(
+    () =>
+      new Set(
+        this.sessionsByActiveCenter()
+          .map((session) => extractLocalDateKey(session.startIso))
+          .filter((key): key is string => key !== null)
+      )
+  );
   protected readonly filteredSessions = computed(() => {
     const sessions = this.sessionsByActiveCenter();
-    const filteredSessions =
-      this.filterMode() === 'specific-dates'
-        ? filterSessionsBySpecificDates(sessions, this.selectedSpecificDates())
-        : filterSessionsByStartDateRange(sessions, this.filterFrom(), this.filterTo());
+    const filter = this.filter();
+    const matches =
+      filter.kind === 'days'
+        ? filterSessionsBySpecificDates(sessions, filter.days)
+        : filter.kind === 'all'
+          ? filterSessionsByStartDateRange(sessions, '', '')
+          : filterSessionsByStartDateRange(sessions, filter.from, filter.to);
 
-    return sortSessionsByStartDate(filteredSessions, this.sortDirection());
+    return sortSessionsByStartDate(matches, this.sortDirection());
   });
   protected readonly hasSessions = computed(() => this.filteredSessions().length > 0);
   protected readonly totalHours = computed(() =>
@@ -180,20 +185,49 @@ export class HistoryPage {
   protected readonly totalIncome = computed(() =>
     this.round2(this.filteredSessions().reduce((sum, session) => sum + session.totalIncome, 0))
   );
-  protected readonly deletingPendingSession = computed(() => {
-    const pendingSession = this.pendingDeleteSession();
-    return pendingSession ? this.deletingId() === pendingSession.id : false;
+  // Summed in whole minutes so two-decimal hours do not drift (3 × 8.33 h is 25 h, not 24 h 59 min).
+  protected readonly totalDuration = computed(() =>
+    formatDuration(
+      this.filteredSessions().reduce((sum, session) => sum + toMinutes(session.durationHours), 0) /
+        60
+    )
+  );
+  protected readonly countLabel = computed(() => {
+    const count = this.filteredSessions().length;
+    return count === 1 ? '1 jornada' : `${count} jornadas`;
   });
-  protected readonly canConfirmDelete = computed(() => {
-    const hasPendingSession = !!this.pendingDeleteSession();
-    return hasPendingSession && this.deleteAcknowledged() && !this.deletingPendingSession();
+  protected readonly monthGroups = computed(() =>
+    groupSessionsByMonth(this.filteredSessions()).map((group) => ({
+      key: group.key,
+      name: group.name,
+      summary: `${formatDuration(group.minutes / 60)} · ${this.formatCurrency(group.income)}`,
+      rows: group.sessions.map((session) => this.toRow(session))
+    }))
+  );
+  protected readonly dateSelection = computed<DateSelection | null>(() => {
+    const filter = this.filter();
+    if (filter.kind === 'days') {
+      return { mode: 'days', days: filter.days };
+    }
+
+    return filter.kind === 'range' ? { mode: 'range', days: [filter.from, filter.to] } : null;
+  });
+  protected readonly datesChipLabel = computed(() => {
+    const selection = this.dateSelection();
+    if (!selection) {
+      return 'Fechas';
+    }
+
+    const [first, last] = selection.days;
+    if (selection.mode === 'days') {
+      return selection.days.length === 1 ? '1 día' : `${selection.days.length} días`;
+    }
+
+    return first === last
+      ? formatShortDay(first)
+      : `${formatShortDay(first)} – ${formatShortDay(last)}`;
   });
 
-  private readonly dateLabelFormatter = new Intl.DateTimeFormat('es', {
-    day: '2-digit',
-    month: 'short'
-  });
-  private readonly weekdayFormatter = new Intl.DateTimeFormat('es', { weekday: 'short' });
   private readonly timeFormatter = new Intl.DateTimeFormat('es', {
     hour: '2-digit',
     minute: '2-digit',
@@ -202,15 +236,14 @@ export class HistoryPage {
 
   constructor() {
     addIcons({
-        'business-outline': businessOutline,
-        'calendar-outline': calendarOutline,
-        'time-outline': timeOutline,
-        'cash-outline': cashOutline,
-        'document-text-outline': documentTextOutline,
-      'list-outline': listOutline,
-      'create-outline': createOutline,
-      'trash-outline': trashOutline
+      'chevron-down-outline': chevronDownOutline,
+      'chevron-forward-outline': chevronForwardOutline,
+      'close-outline': closeOutline,
+      'share-outline': shareOutline
     });
+
+    // The confirmation replaces the button that had focus.
+    effect(() => this.cancelDeleteButton()?.nativeElement.focus());
 
     void this.loadData();
 
@@ -219,180 +252,65 @@ export class HistoryPage {
     });
   }
 
-  protected openFilterModal(field: 'from' | 'to'): void {
-    if (this.filterMode() !== 'range') {
-      return;
-    }
-
-    const currentValue = normalizeFilterDateTimeValue(field === 'from' ? this.filterFrom() : this.filterTo());
-
-    if (field === 'from') {
-      this.filterFromDraft.set(currentValue);
-      this.filterFromModalOpen.set(true);
-      return;
-    }
-
-    this.filterToDraft.set(currentValue);
-    this.filterToModalOpen.set(true);
+  protected selectPeriod(period: PeriodChip): void {
+    this.filter.set(
+      period === 'all'
+        ? { kind: 'all' }
+        : { kind: period, ...monthPeriodRange(period, new Date()) }
+    );
   }
 
-  protected closeFilterModal(field: 'from' | 'to'): void {
-    if (field === 'from') {
-      this.filterFromModalOpen.set(false);
-      return;
-    }
-
-    this.filterToModalOpen.set(false);
+  protected applyDates(selection: DateSelection): void {
+    this.filter.set(
+      selection.mode === 'days'
+        ? { kind: 'days', days: selection.days }
+        : { kind: 'range', from: selection.days[0], to: selection.days[1] }
+    );
+    this.datesSheetOpen.set(false);
   }
 
-  protected onFilterDateSelection(
-    field: 'from' | 'to',
-    value: string | string[] | null | undefined
-  ): void {
-    const selectedValue = normalizeFilterDateTimeValue(value);
-
-    if (field === 'from') {
-      this.filterFromDraft.set(selectedValue);
-      return;
-    }
-
-    this.filterToDraft.set(selectedValue);
+  protected clearDates(): void {
+    this.selectPeriod('all');
+    this.datesSheetOpen.set(false);
   }
 
-  protected applyFilterDate(field: 'from' | 'to'): void {
-    if (field === 'from') {
-      this.filterFrom.set(normalizeFilterDateTimeValue(this.filterFromDraft()) ?? '');
-      this.closeFilterModal('from');
-      return;
-    }
-
-    this.filterTo.set(normalizeFilterDateTimeValue(this.filterToDraft()) ?? '');
-    this.closeFilterModal('to');
-  }
-
-  protected clearFilterDate(field: 'from' | 'to'): void {
-    if (field === 'from') {
-      this.filterFrom.set('');
-      this.filterFromDraft.set(null);
-      this.closeFilterModal('from');
-      return;
-    }
-
-    this.filterTo.set('');
-    this.filterToDraft.set(null);
-    this.closeFilterModal('to');
-  }
-
-  protected setFilterMode(mode: HistoryFilterMode): void {
-    this.filterMode.set(mode);
-  }
-
-  protected isFilterModeSelected(mode: HistoryFilterMode): boolean {
-    return this.filterMode() === mode;
-  }
-
-  protected setSortDirection(direction: HistorySortDirection): void {
-    this.sortDirection.set(direction);
-  }
-
-  protected isSortDirectionSelected(direction: HistorySortDirection): boolean {
-    return this.sortDirection() === direction;
-  }
-
-  protected openSpecificDateModal(): void {
-    this.specificDateDraft.set([...this.selectedSpecificDates()]);
-    this.specificDateModalOpen.set(true);
-  }
-
-  protected closeSpecificDateModal(): void {
-    this.specificDateModalOpen.set(false);
-  }
-
-  protected onSpecificDateSelection(value: string | string[] | null | undefined): void {
-    this.specificDateDraft.set(this.normalizeSpecificDateValues(value));
-  }
-
-  protected applySpecificDates(): void {
-    this.selectedSpecificDates.set([...this.specificDateDraft()].sort());
-    this.closeSpecificDateModal();
-  }
-
-  protected removeSpecificDate(value: string): void {
-    this.selectedSpecificDates.update((currentDates) => currentDates.filter((currentValue) => currentValue !== value));
-  }
-
-  protected formatSpecificDateChip(value: string): string {
-    return formatSpecificDateShort(value);
-  }
-
-  protected clearSpecificDates(): void {
-    this.selectedSpecificDates.set([]);
-    this.specificDateDraft.set([]);
-  }
-
-  protected filterButtonLabel(field: 'from' | 'to'): string {
-    const value = field === 'from' ? this.filterFrom() : this.filterTo();
-    const timestamp = this.parseDateTime(value);
-    if (timestamp === null) {
-      return 'Sin límite';
-    }
-
-    const date = new Date(timestamp);
-
-    return new Intl.DateTimeFormat('es-ES', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric'
-    }).format(date);
-  }
-
-  protected formatDateLabel(iso: string): string {
-    const date = new Date(iso);
-    return this.capitalize(this.dateLabelFormatter.format(date));
-  }
-
-  protected formatWeekDay(iso: string): string {
-    const date = new Date(iso);
-    return this.capitalize(this.weekdayFormatter.format(date).replace('.', ''));
-  }
-
-  protected formatYear(iso: string): string {
-    return `${new Date(iso).getFullYear()}`;
+  protected toggleSortDirection(): void {
+    this.sortDirection.update((direction) => (direction === 'desc' ? 'asc' : 'desc'));
   }
 
   protected formatTimeRange(session: WorkSession): string {
-    const start = new Date(session.startIso);
-    const end = new Date(session.endIso);
-    const range = `${this.timeFormatter.format(start)} - ${this.timeFormatter.format(end)}`;
-    return `${range}${this.formatDayChange(session)}`;
+    const start = this.timeFormatter.format(new Date(session.startIso));
+    const end = this.timeFormatter.format(new Date(session.endIso));
+    return `${start} – ${end}`;
   }
 
-  protected formatHours(value: number): string {
-    return `${value.toFixed(2)} h`;
+  protected dayChangeNote(session: WorkSession): string {
+    const extraDays = this.extraDays(session);
+    if (extraDays <= 0) {
+      return '';
+    }
+
+    return extraDays === 1 ? 'Termina al día siguiente' : `Termina ${extraDays} días después`;
   }
 
   protected formatCurrency(value: number): string {
     return `$${value.toFixed(2)}`;
   }
 
-  protected emptyStateMessage(): string {
-    if (this.filterMode() === 'specific-dates' && !this.hasSelectedSpecificDates()) {
-      return 'Selecciona una o más fechas específicas para ver jornadas.';
+  protected currentFilterSummary(): string {
+    const filter = this.filter();
+    if (filter.kind === 'days') {
+      return `Fechas específicas: ${formatSelectedSpecificDates(filter.days)}`;
     }
 
-    if (this.filterMode() === 'specific-dates') {
-      return 'No hay registros para las fechas seleccionadas.';
-    }
-
-    return 'No hay registros en el rango seleccionado.';
+    const from = filter.kind === 'all' ? '' : filter.from;
+    const to = filter.kind === 'all' ? '' : filter.to;
+    return `${this.formatFilterBound(from)} - ${this.formatFilterBound(to)}`;
   }
 
-  protected currentFilterSummary(): string {
-    if (this.filterMode() === 'specific-dates') {
-      return `Fechas específicas: ${this.selectedSpecificDatesSummary()}`;
-    }
-
-    return `${this.filterButtonLabel('from')} - ${this.filterButtonLabel('to')}`;
+  protected exportFromSheet(kind: 'pdf' | 'excel'): void {
+    this.exportSheetOpen.set(false);
+    void (kind === 'pdf' ? this.exportPdf() : this.exportExcel());
   }
 
   protected async onWorkCenterSelectionChange(selectedCenterId: string): Promise<void> {
@@ -410,74 +328,17 @@ export class HistoryPage {
     }
   }
 
-  protected trackById(_: number, session: WorkSession): string {
-    return session.id;
-  }
-
-  protected openDeleteModal(session: WorkSession): void {
-    if (this.deletingId()) {
-      return;
-    }
-
-    this.deleteModalError.set(null);
-    this.pendingDeleteSession.set(session);
-    this.deleteAcknowledged.set(false);
-    this.deleteModalOpen.set(true);
-  }
-
-  protected onDeleteAcknowledgedChange(event: Event): void {
-    const target = event.target;
-    if (!(target instanceof HTMLInputElement)) {
-      return;
-    }
-
-    this.deleteAcknowledged.set(target.checked);
-  }
-
-  protected closeDeleteModal(): void {
-    if (this.deletingId()) {
-      return;
-    }
-
-    this.resetDeleteDialog();
-  }
-
-  protected pendingDeleteLabel(): string {
-    const session = this.pendingDeleteSession();
-    if (!session) {
-      return '';
-    }
-
-    return `${this.formatDateLabel(session.startIso)} ${this.formatYear(session.startIso)} · ${this.formatTimeRange(session)}`;
-  }
-
-  protected async confirmDeleteSession(): Promise<void> {
-    const session = this.pendingDeleteSession();
-    if (!session) {
-      return;
-    }
-
-    this.deletingId.set(session.id);
-    this.deleteModalError.set(null);
-    this.setActionMessage(null);
-
-    try {
-      await this.sessionsStore.remove(session.id);
-      this.setActionMessage('Sesión eliminada.', 3200);
-      this.resetDeleteDialog();
-    } catch (error) {
-      const fallback = error instanceof Error ? error.message : 'No se pudo eliminar la sesión.';
-      this.deleteModalError.set(fallback);
-    } finally {
-      this.deletingId.set(null);
-    }
-  }
-
   protected openEditModal(session: WorkSession): void {
     const start = toLocalDateTimeString(session.startIso) ?? '';
     const end = toLocalDateTimeString(session.endIso) ?? '';
 
+    if (this.editBusy()) {
+      return;
+    }
+
     this.editModalError.set(null);
+    this.confirmingDelete.set(false);
+    this.deleteError.set(null);
     this.editingSessionId.set(session.id);
     this.editStartDraft.set(start);
     this.editEndDraft.set(end);
@@ -492,7 +353,58 @@ export class HistoryPage {
   }
 
   protected closeEditModal(): void {
+    if (!this.editBusy()) {
+      this.resetEditModal();
+    }
+  }
+
+  /** Blocks backdrop, gesture and back button dismissal while a write is in progress. */
+  protected readonly canDismissEdit = async (): Promise<boolean> => !this.editBusy();
+
+  protected askDelete(): void {
+    if (this.editBusy()) {
+      return;
+    }
+
+    this.deleteError.set(null);
+    this.confirmingDelete.set(true);
+  }
+
+  protected cancelDelete(): void {
+    if (this.editBusy()) {
+      return;
+    }
+
+    this.deleteError.set(null);
+    this.confirmingDelete.set(false);
+  }
+
+  protected async confirmDelete(): Promise<void> {
+    const id = this.editingSessionId();
+    if (!id || this.editBusy()) {
+      return;
+    }
+
+    this.deletingId.set(id);
+    this.deleteError.set(null);
+    this.setActionMessage(null);
+
+    try {
+      await this.sessionsStore.remove(id);
+      this.setActionMessage('Sesión eliminada.', 3200);
+      this.resetEditModal();
+    } catch (error) {
+      const fallback = error instanceof Error ? error.message : 'No se pudo eliminar la sesión.';
+      this.deleteError.set(fallback);
+    } finally {
+      this.deletingId.set(null);
+    }
+  }
+
+  private resetEditModal(): void {
     this.editModalError.set(null);
+    this.confirmingDelete.set(false);
+    this.deleteError.set(null);
     this.editModalOpen.set(false);
     this.editingSessionId.set(null);
     this.editStartModalOpen.set(false);
@@ -556,27 +468,31 @@ export class HistoryPage {
   }
 
   protected editDateButtonLabel(field: 'start' | 'end'): string {
-    const value = this.editForm.controls[field].value;
-    if (!value) {
-      return 'Seleccionar fecha y hora';
-    }
-
-    const date = new Date(value);
+    const date = new Date(this.editForm.controls[field].value);
     if (!Number.isFinite(date.getTime())) {
-      return 'Seleccionar fecha y hora';
+      return 'Seleccionar';
     }
 
-    return new Intl.DateTimeFormat('es-ES', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23'
-    }).format(date);
+    const month = MONTH_NAMES[date.getMonth()].slice(0, 3);
+    return `${date.getDate()} ${month} ${date.getFullYear()}, ${this.timeFormatter.format(date)}`;
+  }
+
+  protected editTotal(): string {
+    const { start, end, hourlyRate } = this.editForm.getRawValue();
+    const hours = (new Date(end).getTime() - new Date(start).getTime()) / 3_600_000;
+    const rate = Number(hourlyRate);
+    if (!(hours > 0) || !(rate >= 0)) {
+      return '—';
+    }
+
+    return `${formatDuration(hours)} · ${this.formatCurrency(this.round2(this.round2(hours) * rate))}`;
   }
 
   protected async saveEdition(): Promise<void> {
+    if (this.editBusy()) {
+      return;
+    }
+
     this.editModalError.set(null);
 
     if (this.editForm.invalid) {
@@ -613,7 +529,7 @@ export class HistoryPage {
     try {
       await this.sessionsStore.update(id, startIso, endIso, hourlyRate);
       this.setActionMessage('Sesión actualizada correctamente.', 3200);
-      this.closeEditModal();
+      this.resetEditModal();
     } catch (error) {
       const fallback = error instanceof Error ? error.message : 'No se pudo actualizar la sesión.';
       this.editModalError.set(fallback);
@@ -748,8 +664,40 @@ export class HistoryPage {
     }
   }
 
-  private parseDateTime(value: string): number | null {
-    return parseFilterDateTime(value);
+  private formatFilterBound(key: string): string {
+    const timestamp = parseFilterDateTime(key);
+    if (timestamp === null) {
+      return 'Sin límite';
+    }
+
+    return new Intl.DateTimeFormat('es-ES', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric'
+    }).format(new Date(timestamp));
+  }
+
+  private toRow(session: WorkSession) {
+    const start = new Date(session.startIso);
+    const end = new Date(session.endIso);
+    const note = this.dayChangeNote(session);
+    const hours = formatDuration(session.durationHours);
+    const income = this.formatCurrency(session.totalIncome);
+    const date = `${start.getDate()} de ${MONTH_NAMES[start.getMonth()]} de ${start.getFullYear()}`;
+    const times = `${this.timeFormatter.format(start)} a ${this.timeFormatter.format(end)}`;
+
+    return {
+      session,
+      day: start.getDate(),
+      weekday: WEEKDAY_NAMES[start.getDay()],
+      range: this.formatTimeRange(session),
+      note,
+      hours,
+      income,
+      label: [`Editar jornada del ${date}`, times, note.toLowerCase(), hours, income]
+        .filter(Boolean)
+        .join(', ')
+    };
   }
 
   private buildExportFilename(extension: 'pdf' | 'xlsx'): string {
@@ -874,21 +822,16 @@ export class HistoryPage {
 
   /** Suffix for sessions that end on a later day, such as ' (+1 día)'; empty otherwise. */
   private formatDayChange(session: WorkSession): string {
-    const extraDays = countLocalDaysBetween(new Date(session.startIso), new Date(session.endIso));
+    const extraDays = this.extraDays(session);
     return extraDays > 0 ? ` (+${extraDays} ${extraDays === 1 ? 'día' : 'días'})` : '';
+  }
+
+  private extraDays(session: WorkSession): number {
+    return countLocalDaysBetween(new Date(session.startIso), new Date(session.endIso));
   }
 
   private round2(value: number): number {
     return Math.round(value * 100) / 100;
-  }
-
-  private normalizeSpecificDateValues(value: string | string[] | null | undefined): string[] {
-    const rawValues = Array.isArray(value) ? value : value ? [value] : [];
-    const normalizedValues = rawValues
-      .map((currentValue) => normalizeFilterDateTimeValue(currentValue))
-      .filter((currentValue): currentValue is string => currentValue !== null);
-
-    return Array.from(new Set(normalizedValues)).sort();
   }
 
   private setActionMessage(message: string | null, autoClearMs = 0): void {
@@ -914,17 +857,4 @@ export class HistoryPage {
     this.actionMessageTimeoutId = null;
   }
 
-  private resetDeleteDialog(): void {
-    this.deleteModalError.set(null);
-    this.deleteModalOpen.set(false);
-    this.pendingDeleteSession.set(null);
-    this.deleteAcknowledged.set(false);
-  }
-
-  private capitalize(value: string): string {
-    if (!value.length) {
-      return value;
-    }
-    return value.charAt(0).toUpperCase() + value.slice(1);
-  }
 }

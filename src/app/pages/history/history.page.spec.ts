@@ -52,15 +52,26 @@ interface HistoryPageInternals {
   openEditModal(session: WorkSession): void;
   closeEditModal(): void;
   saveEdition(): Promise<void>;
-  deleteModalOpen(): boolean;
-  deleteModalError(): string | null;
-  deleteAcknowledged: { set(value: boolean): void };
-  openDeleteModal(session: WorkSession): void;
-  closeDeleteModal(): void;
-  confirmDeleteSession(): Promise<void>;
-  pendingDeleteLabel(): string;
-  formatYear(iso: string): string;
+  deletingId(): string | null;
+  deleteError(): string | null;
+  confirmingDelete(): boolean;
+  askDelete(): void;
+  cancelDelete(): void;
+  confirmDelete(): Promise<void>;
+  canDismissEdit(): Promise<boolean>;
   formatTimeRange(session: WorkSession): string;
+  dayChangeNote(session: WorkSession): string;
+  selectPeriod(period: 'all' | 'this-month' | 'last-month'): void;
+  applyDates(selection: { mode: 'range' | 'days'; days: string[] }): void;
+  clearDates(): void;
+  toggleSortDirection(): void;
+  currentFilterSummary(): string;
+  datesChipLabel(): string;
+  totalDuration(): string;
+  filteredSessions(): WorkSession[];
+  monthGroups(): { name: string; rows: { label: string }[] }[];
+  exportSheetOpen: { (): boolean; set(value: boolean): void };
+  exportFromSheet(kind: 'pdf' | 'excel'): void;
 }
 
 describe('HistoryPage', () => {
@@ -176,37 +187,175 @@ describe('HistoryPage', () => {
     expect(page.editModalError()).toBeNull();
   });
 
+  it('asks for confirmation inside the editor before deleting, and can go back', async () => {
+    page.openEditModal(session);
+    page.askDelete();
+
+    expect(page.confirmingDelete()).toBe(true);
+    page.cancelDelete();
+    expect(page.confirmingDelete()).toBe(false);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
   it('shows a failed deletion inside the modal and clears it on a new attempt', async () => {
     remove.mockRejectedValueOnce(new Error('No space left'));
-    page.openDeleteModal(session);
+    page.openEditModal(session);
+    page.askDelete();
 
-    await page.confirmDeleteSession();
+    await page.confirmDelete();
 
-    expect(page.deleteModalOpen()).toBe(true);
-    expect(page.deleteModalError()).toBe('No space left');
+    expect(page.editModalOpen()).toBe(true);
+    expect(page.confirmingDelete()).toBe(true);
+    expect(page.deleteError()).toBe('No space left');
     expect(page.actionMessage()).toBeNull();
 
-    await page.confirmDeleteSession();
+    await page.confirmDelete();
 
-    expect(page.deleteModalOpen()).toBe(false);
-    expect(page.deleteModalError()).toBeNull();
+    expect(page.editModalOpen()).toBe(false);
+    expect(page.deleteError()).toBeNull();
     expect(page.actionMessage()).toBe('Sesión eliminada.');
   });
 
-  it('shows the year in the list and in the deletion summary', () => {
-    page.openDeleteModal(session);
+  it('blocks double actions and dismissal while deleting', async () => {
+    let finish = () => {};
+    remove.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    page.openEditModal(session);
+    page.askDelete();
 
-    expect(page.formatYear(session.startIso)).toBe('2026');
-    expect(page.pendingDeleteLabel()).toContain('2026');
+    const pending = page.confirmDelete();
+    await page.confirmDelete();
+    await page.saveEdition();
+    page.cancelDelete();
+    page.closeEditModal();
+
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(update).not.toHaveBeenCalled();
+    expect(page.confirmingDelete()).toBe(true);
+    expect(page.editModalOpen()).toBe(true);
+    expect(await page.canDismissEdit()).toBe(false);
+
+    finish();
+    await pending;
+    expect(page.editModalOpen()).toBe(false);
+    expect(await page.canDismissEdit()).toBe(true);
+  });
+
+  it('blocks deletion and dismissal while saving', async () => {
+    let finish = () => {};
+    update.mockReturnValueOnce(
+      new Promise<WorkSession>((resolve) => (finish = () => resolve(session)))
+    );
+    page.openEditModal(session);
+
+    const pending = page.saveEdition();
+    await page.saveEdition();
+    page.askDelete();
+    page.closeEditModal();
+
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(page.confirmingDelete()).toBe(false);
+    expect(page.editModalOpen()).toBe(true);
+
+    finish();
+    await pending;
+    expect(page.editModalOpen()).toBe(false);
+  });
+
+  it('shows the year in the month heading and in each row description', () => {
+    const [group] = page.monthGroups();
+
+    expect(group.name).toBe('Marzo 2026');
+    expect(group.rows[0].label).toBe(
+      'Editar jornada del 14 de marzo de 2026, 08:00 a 10:00, 2 h, $30.00'
+    );
   });
 
   it.each([
-    ['the same day', new Date(2026, 2, 14, 10, 0), '08:00 - 10:00'],
-    ['the next day', new Date(2026, 2, 15, 9, 0), '08:00 - 09:00 (+1 día)'],
-    ['midnight', new Date(2026, 2, 15, 0, 0), '08:00 - 00:00 (+1 día)'],
-    ['several days later', new Date(2026, 2, 30, 9, 0), '08:00 - 09:00 (+16 días)']
-  ])('marks when the session ends on %s', (_, end, expected) => {
-    expect(page.formatTimeRange({ ...session, endIso: end.toISOString() })).toBe(expected);
+    ['the same day', new Date(2026, 2, 14, 10, 0), '08:00 – 10:00', ''],
+    ['the next day', new Date(2026, 2, 15, 9, 0), '08:00 – 09:00', 'Termina al día siguiente'],
+    ['midnight', new Date(2026, 2, 15, 0, 0), '08:00 – 00:00', 'Termina al día siguiente'],
+    ['several days later', new Date(2026, 2, 30, 9, 0), '08:00 – 09:00', 'Termina 16 días después']
+  ])('marks when the session ends on %s', (_, end, range, note) => {
+    const value = { ...session, endIso: end.toISOString() };
+
+    expect(page.formatTimeRange(value)).toBe(range);
+    expect(page.dayChangeNote(value)).toBe(note);
+  });
+
+  describe('filters', () => {
+    const february: WorkSession = {
+      ...session,
+      id: 'session-2',
+      startIso: new Date(2026, 1, 10, 8, 0).toISOString(),
+      durationHours: 8.33,
+      totalIncome: 124.95
+    };
+    const ids = () => page.filteredSessions().map((value) => value.id);
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 2, 20, 12));
+      sessions.set([session, february]);
+    });
+
+    afterEach(() => vi.useRealTimers());
+
+    it('shows everything by default, newest first, and can flip the order', () => {
+      expect(ids()).toEqual(['session-1', 'session-2']);
+      expect(page.currentFilterSummary()).toBe('Sin límite - Sin límite');
+      expect(page.totalDuration()).toBe('10 h 20 min');
+
+      page.toggleSortDirection();
+      expect(ids()).toEqual(['session-2', 'session-1']);
+    });
+
+    it('filters by this month and last month and describes it in the export', () => {
+      page.selectPeriod('this-month');
+      expect(ids()).toEqual(['session-1']);
+      expect(page.currentFilterSummary()).toBe('01/03/2026 - 31/03/2026');
+
+      page.selectPeriod('last-month');
+      expect(ids()).toEqual(['session-2']);
+      expect(page.currentFilterSummary()).toBe('01/02/2026 - 28/02/2026');
+    });
+
+    it('applies a range or loose days and returns to everything when cleared', () => {
+      page.applyDates({ mode: 'range', days: ['2026-02-10', '2026-02-10'] });
+      expect(ids()).toEqual(['session-2']);
+      expect(page.datesChipLabel()).toBe('10 feb');
+      expect(page.currentFilterSummary()).toBe('10/02/2026 - 10/02/2026');
+
+      page.applyDates({ mode: 'days', days: ['2026-02-10', '2026-03-14'] });
+      expect(ids()).toEqual(['session-1', 'session-2']);
+      expect(page.datesChipLabel()).toBe('2 días');
+      expect(page.currentFilterSummary()).toBe('Fechas específicas: 10/02/2026, 14/03/2026');
+
+      page.clearDates();
+      expect(page.datesChipLabel()).toBe('Fechas');
+      expect(page.currentFilterSummary()).toBe('Sin límite - Sin límite');
+    });
+  });
+
+  it.each(['pdf', 'excel'] as const)('closes the export sheet and runs the %s export', async (kind) => {
+    native.writeFile.mockReset().mockResolvedValue({ uri: 'file:///cache/report' });
+    native.canShare.mockReset().mockResolvedValue({ value: false });
+    page.exportSheetOpen.set(true);
+
+    page.exportFromSheet(kind);
+
+    expect(page.exportSheetOpen()).toBe(false);
+    await vi.waitFor(() => expect(page.actionMessage()).toContain('exportado correctamente'));
+  });
+
+  it('keeps a storage load error visible in the live region', async () => {
+    const store = TestBed.inject(SessionsStoreService);
+    vi.spyOn(store, 'ensureLoaded').mockRejectedValue(new Error('No se pudo cargar el historial.'));
+    const fixture = TestBed.createComponent(HistoryPage);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const region = (fixture.nativeElement as HTMLElement).querySelector('[aria-live="polite"]');
+    expect(region?.textContent).toContain('No se pudo cargar el historial.');
   });
 
   describe('end time in the exported reports', () => {
